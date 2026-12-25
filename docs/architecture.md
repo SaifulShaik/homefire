@@ -54,9 +54,19 @@ One run of the model only gives scores for the next token. An answer takes many 
 
 The tests compare the first 50 tokens at temperature 0 with those of the `transformers` library. They are the same for all nine prompts, with the cache and without it.
 
+## Several cores at once
+
+Nearly all of the time goes into multiplying with the weights. Each number of a result depends on one row of the weights only, so different processor cores can work on different rows without getting in each other's way. The [workers](../engine/src/core/workers.cpp) are threads that do this together. They cut the work into small ranges, and each thread takes the next one as soon as it is free. That way a core that is slower, or busy with another program, doesn't hold up the others for long.
+
+A single token needs hundreds of such pieces of work, each only a few millionths of a second long. Waking a sleeping thread would take longer than that, so the threads stay awake for a moment after each piece. When nobody is asking anything, they sleep and use no time at all.
+
+Every number is still worked out by one thread, in the same order as before. So the results are the same down to the last bit, no matter how many threads there are, and a test makes sure of that.
+
+`homefire measure` shows how fast a model runs and where the time goes. [Measured results](results.md) has the numbers.
+
 ## The server
 
-`homefire serve` answers web requests, in the form that [the API](api.md) describes. Many of them can arrive at the same time, but only one thread ever touches the model: the engine thread.
+`homefire serve` answers web requests, in the form that [the API](api.md) describes. Many of them can arrive at the same time, but only one thread ever touches the model: the engine thread. The workers only help it with the math, and only when it asks.
 
 1. A web request runs on a thread of its own. It checks the question and puts it into a line. Up to 32 questions can wait there.
 2. The engine thread takes the first one and writes the answer in small steps. After every step it puts the news into a queue that belongs to this answer: it has started, there is new text, it is finished, or it failed.
@@ -124,4 +134,4 @@ The app's tests use it like a person would: they start the real engine with a ti
 | `app/tests/` | The app's tests, with the real engine and a real browser |
 | `app/src-tauri/` | The desktop window |
 | `scripts/` | Python checks against the `transformers` library, and benchmarks |
-| `docs/` | This page, the API, and later measured results |
+| `docs/` | This page, the API, and measured results |

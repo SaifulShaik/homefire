@@ -62,7 +62,7 @@ At the bottom left are two more pages:
 - **Models** shows what each model needs and whether it fits your computer. You can download, use and delete them there. A download can be paused, and goes on from the same place.
 - **Settings** has your own instructions for the model, how adventurous its answers are, how long they can get, and day or night. Each setting explains itself, and all of them can be reset.
 
-Before the first word appears, the model has to read the whole chat. For now that takes about one second for every 125 tokens on a MacBook with an M2 chip.
+Before the first word appears, the model has to read the whole chat. A MacBook with an M2 chip reads about 390 tokens per second and writes about 100. [Measured results](docs/results.md) has all numbers, and shows where the time goes.
 
 ## Ask a question in the terminal
 
@@ -75,7 +75,7 @@ The answer appears word by word. This is one of them, on a MacBook with an M2 ch
 ```text
 The capital of France is Paris. It is a city known for its historical landmarks, culture, and cultural institutions. Paris is a major global city, and it is the political, economic, and cultural center of France.
 
-44 tokens at 86.0 per second, the first one after 0.30 s. The prompt has 37 tokens. --seed 7 gives this answer again.
+44 tokens at 108.1 per second, the first one after 0.08 s. The prompt has 37 tokens. --seed 7 gives this answer again.
 ```
 
 This is the smallest model, so expect wrong and odd answers. If it isn't on your computer yet, `./build/homefire download SmolLM2-135M-Instruct` gets it. `./build/homefire chat --help` lists the settings, such as the temperature and the longest answer.
@@ -124,6 +124,7 @@ A model doesn't see letters or words. It sees tokens, which are numbers that sta
 
 - [The API](docs/api.md)
 - [How the project is organised](docs/architecture.md)
+- [Measured results](docs/results.md)
 - [How the engine's answers are checked](scripts/README.md)
 - [MIT license](LICENSE)
 

@@ -1,5 +1,7 @@
 # Checking the engine's answers
 
+This page is about whether the answers are right. How fast they come is measured by `python3 scripts/measure.py models/SmolLM2-135M-Instruct`, which needs nothing but Python and writes [docs/results.md](../docs/results.md).
+
 Homefire's engine is checked against Hugging Face's `transformers` library: the same prompts go through both, and the results have to match. These Python scripts make the known-correct half. You only need them to work on the engine, never to use the app.
 
 ## Set up once
