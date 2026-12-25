@@ -1,0 +1,157 @@
+#include "sched/engine.h"
+
+#include "core/error.h"
+
+#include <exception>
+#include <format>
+#include <new>
+#include <utility>
+
+namespace homefire {
+
+using Update = Answer::Update;
+
+Engine::Engine() : thread_([this] { run(); }) {}
+
+Engine::~Engine() { stop(); }
+
+EngineStatus Engine::status() const {
+  const std::lock_guard lock(mutex_);
+  EngineStatus status = status_;
+  status.waiting = waiting_.size();
+  return status;
+}
+
+void Engine::load(std::string name, std::filesystem::path folder) {
+  {
+    const std::lock_guard lock(mutex_);
+    next_model_ = {std::move(name), std::move(folder)};
+  }
+  work_arrived_.notify_one();
+}
+
+std::shared_ptr<Answer> Engine::ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options) {
+  auto answer = std::make_shared<Answer>();
+  {
+    const std::lock_guard lock(mutex_);
+    if (waiting_.size() >= most_waiting) return nullptr;
+    if (stopping_) {
+      answer->updates_.push({Update::Kind::failed, "Homefire is shutting down."});
+      return answer;
+    }
+    waiting_.push_back({std::move(model), std::move(messages), std::move(options), answer});
+  }
+  work_arrived_.notify_one();
+  return answer;
+}
+
+void Engine::cancel(Answer& answer) {
+  const std::lock_guard lock(mutex_);
+  answer.cancelled_ = true;
+  std::erase_if(waiting_, [&](const Question& question) { return question.answer.get() == &answer; });
+}
+
+void Engine::stop() {
+  {
+    const std::lock_guard lock(mutex_);
+    stopping_ = true;
+    for (const Question& question : waiting_) {
+      question.answer->updates_.push({Update::Kind::failed, "Homefire is shutting down."});
+    }
+    waiting_.clear();
+  }
+  work_arrived_.notify_one();
+  if (thread_.joinable()) thread_.join();
+}
+
+void Engine::run() {
+  std::unique_lock lock(mutex_);
+  while (true) {
+    work_arrived_.wait(lock, [&] { return stopping_ || next_model_ || !waiting_.empty(); });
+    if (stopping_) return;
+
+    // The lock is only held between two pieces of work, so nobody ever has to wait for the model.
+    if (next_model_) {
+      const NextModel next = *std::exchange(next_model_, std::nullopt);
+      status_.state = EngineStatus::State::loading;
+      status_.model = next.name;
+      status_.problem.clear();
+      lock.unlock();
+      const std::string problem = try_to_load(next.folder);
+      lock.lock();
+      status_.state = problem.empty() ? EngineStatus::State::ready : EngineStatus::State::failed;
+      status_.problem = problem;
+    } else {
+      Question question = std::move(waiting_.front());
+      waiting_.pop_front();
+      const bool right_model = status_.state == EngineStatus::State::ready && question.model == status_.model;
+      status_.running = 1;
+      lock.unlock();
+      if (right_model) {
+        try_to_write(question);
+      } else {
+        question.answer->updates_.push({Update::Kind::failed, "This model isn't loaded any more."});
+      }
+      lock.lock();
+      status_.running = 0;
+    }
+  }
+}
+
+// Returns what went wrong, or nothing if the model is ready.
+std::string Engine::try_to_load(const std::filesystem::path& folder) {
+  try {
+    loaded_.reset();  // first, because there may not be enough memory for two
+    loaded_ = std::make_unique<LoadedModel>(folder);
+    return "";
+  } catch (const Error& error) {
+    return error.what();
+  } catch (const std::bad_alloc&) {
+    return "There isn't enough memory for this model.";
+  } catch (const std::exception& error) {
+    return std::format("Something unexpected went wrong: {}", error.what());
+  }
+}
+
+void Engine::try_to_write(Question& question) {
+  std::string problem;
+  try {
+    write(question);
+    return;
+  } catch (const Error& error) {
+    problem = error.what();
+  } catch (const std::bad_alloc&) {
+    problem = "There isn't enough memory left to continue.";
+  } catch (const std::exception& error) {
+    problem = std::format("Something unexpected went wrong: {}", error.what());
+  }
+  question.answer->updates_.push({Update::Kind::failed, problem});
+}
+
+void Engine::write(Question& question) {
+  Queue<Update>& updates = question.answer->updates_;
+  std::optional<Generation> generation;
+  try {
+    question.options.stop_tokens = end_of_answer(loaded_->tokenizer);
+    generation.emplace(*loaded_, chat_prompt(loaded_->tokenizer, question.messages), std::move(question.options));
+  } catch (const TooLongError& error) {
+    updates.push({Update::Kind::too_long, error.what()});
+    return;
+  } catch (const Error& error) {
+    updates.push({Update::Kind::refused, error.what()});
+    return;
+  }
+  updates.push({Update::Kind::started});
+  while (generation->finish_reason() == FinishReason::none) {
+    if (question.answer->cancelled_) return;
+    if (stopping_) {
+      updates.push({Update::Kind::failed, "Homefire is shutting down."});
+      return;
+    }
+    std::string text = generation->step();
+    if (!text.empty()) updates.push({Update::Kind::text, std::move(text)});
+  }
+  updates.push({Update::Kind::finished, "", generation->finish_reason(), generation->statistics()});
+}
+
+}  // namespace homefire

@@ -1,0 +1,528 @@
+#include "server/server.h"
+
+#include "core/error.h"
+#include "support/models.h"
+#include "support/temporary.h"
+
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <gtest/gtest.h>
+#include <httplib.h>
+#include <ifaddrs.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <fstream>
+#include <functional>
+#include <future>
+#include <thread>
+
+namespace homefire::test {
+namespace {
+
+using namespace std::chrono_literals;
+using nlohmann::json;
+
+const std::string tiny = HOMEFIRE_TEST_DATA "/tiny-grouped-tied";
+const std::string chat = "/v1/chat/completions";
+const std::string json_type = "application/json";
+
+bool within(std::chrono::milliseconds time, const std::function<bool()>& happened) {
+  const auto end = std::chrono::steady_clock::now() + time;
+  while (!happened()) {
+    if (std::chrono::steady_clock::now() > end) return false;
+    std::this_thread::sleep_for(2ms);
+  }
+  return true;
+}
+
+// An engine with its server, on any free port. Everything runs inside the test, but the requests go
+// through the network like real ones.
+class RunningServer {
+ public:
+  RunningServer() : thread_([this] { server.run(); }) {}
+  ~RunningServer() { stop(); }
+
+  void load(const std::filesystem::path& folder) {
+    engine.load(folder.filename().string(), folder);
+    ASSERT_TRUE(within(10s, [&] { return engine.status().state == EngineStatus::State::ready; })) << engine.status().problem;
+  }
+  void stop() {
+    engine.stop();
+    server.stop();
+    if (thread_.joinable()) thread_.join();
+  }
+  httplib::Client client() const { return httplib::Client("127.0.0.1", server.port()); }
+
+  Engine engine;
+  Server server{engine, 0};
+
+ private:
+  std::thread thread_;
+};
+
+json question(const std::string& text = "is 42") {
+  return {{"messages", json::array({{{"role", "user"}, {"content", text}}})}, {"temperature", 0}, {"max_tokens", 20}};
+}
+
+// A question whose answer only ends if somebody stops it. Works with the endless model.
+json endless_question(bool stream) {
+  json request = question();
+  request["max_tokens"] = 1'000'000;
+  request["stream"] = stream;
+  return request;
+}
+
+// The tiny model, but allowed to go on for a million tokens. At temperature 0 it repeats itself forever.
+std::filesystem::path endless_model() {
+  const auto folder = temporary_path("endless");
+  std::filesystem::copy(tiny, folder);
+  json config = read_json(folder / "config.json");
+  config["max_position_embeddings"] = 1'000'000;
+  std::ofstream(folder / "config.json") << config;
+  return folder;
+}
+
+std::vector<json> events_of(const std::string& stream) {
+  std::vector<json> events;
+  std::size_t from = 0;
+  while (from < stream.size()) {
+    const auto end = stream.find("\n\n", from);
+    const std::string event = stream.substr(from, end - from);
+    EXPECT_TRUE(event.starts_with("data: ")) << event;
+    events.push_back(event == "data: [DONE]" ? json("[DONE]") : json::parse(event.substr(6)));
+    from = end + 2;
+  }
+  return events;
+}
+
+class ServerTest : public ::testing::Test {
+ protected:
+  void SetUp() override { running_.load(tiny); }
+
+  void expect_error(const httplib::Result& result, int status, const std::string& code) {
+    ASSERT_TRUE(result) << to_string(result.error());
+    EXPECT_EQ(result->status, status) << result->body;
+    EXPECT_EQ(result->get_header_value("Content-Type"), json_type);
+    const json error = json::parse(result->body, nullptr, false);
+    ASSERT_TRUE(error.is_object() && error.contains("error")) << result->body;
+    EXPECT_EQ(error["error"]["code"], code);
+    EXPECT_EQ(error["error"]["type"], status == 429 || status >= 500 ? "server_error" : "invalid_request_error");
+    EXPECT_FALSE(error["error"]["message"].get<std::string>().empty());
+  }
+
+  RunningServer running_;
+};
+
+TEST(Server, SaysHowTheEngineIsDoing) {
+  RunningServer running;
+  auto client = running.client();
+  const auto health = [&] { return json::parse(client.Get("/health")->body); };
+  EXPECT_EQ(health()["status"], "no_model");
+  EXPECT_TRUE(health()["model"].is_null());
+  EXPECT_EQ(client.Post(chat, question().dump(), json_type)->status, 503);
+
+  running.engine.load("nothing", "/no/such/folder");
+  ASSERT_TRUE(within(5s, [&] { return health()["status"] == "failed"; }));
+  EXPECT_FALSE(health()["message"].get<std::string>().empty());
+  EXPECT_EQ(client.Post(chat, question().dump(), json_type)->status, 503);
+
+  running.load(tiny);
+  EXPECT_EQ(health()["status"], "ready");
+  EXPECT_EQ(health()["model"], "tiny-grouped-tied");
+  EXPECT_FALSE(health().contains("message"));
+  EXPECT_EQ(client.Post(chat, question().dump(), json_type)->status, 200);
+}
+
+TEST(Server, APortBelongsToOneServer) {
+  Engine engine;
+  const Server first(engine, 0);
+  EXPECT_THROW(Server(engine, first.port()), Error);
+}
+
+sockaddr_in this_computer(int port) {
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_port = htons(static_cast<std::uint16_t>(port));
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  return address;
+}
+
+template <typename Address>
+bool can_connect(const Address& address) {
+  const auto* general = reinterpret_cast<const sockaddr*>(&address);
+  const int connection = socket(general->sa_family, SOCK_STREAM, 0);
+  // Some addresses don't respond at all, and connecting normally would take minutes to give up. A server on
+  // this computer responds at once.
+  fcntl(connection, F_SETFL, O_NONBLOCK);
+  int problem = connect(connection, general, sizeof(address)) == 0 ? 0 : errno;
+  if (problem == EINPROGRESS) {
+    pollfd waiting{connection, POLLOUT, 0};
+    socklen_t size = sizeof(problem);
+    if (poll(&waiting, 1, 300) != 1) problem = ETIMEDOUT;
+    else getsockopt(connection, SOL_SOCKET, SO_ERROR, &problem, &size);
+  }
+  close(connection);
+  return problem == 0;
+}
+
+// Other computers reach this one through its other addresses. None of them may lead to the server.
+TEST(Server, CanOnlyBeReachedFromThisComputer) {
+  const RunningServer running;
+  const auto port = htons(static_cast<std::uint16_t>(running.server.port()));
+  EXPECT_TRUE(can_connect(this_computer(running.server.port())));
+
+  ifaddrs* addresses = nullptr;
+  ASSERT_EQ(getifaddrs(&addresses), 0);
+  for (const ifaddrs* each = addresses; each != nullptr; each = each->ifa_next) {
+    if (each->ifa_addr != nullptr && each->ifa_addr->sa_family == AF_INET) {
+      auto address = *reinterpret_cast<const sockaddr_in*>(each->ifa_addr);
+      address.sin_port = port;
+      EXPECT_EQ(can_connect(address), address.sin_addr.s_addr == htonl(INADDR_LOOPBACK)) << each->ifa_name;
+    } else if (each->ifa_addr != nullptr && each->ifa_addr->sa_family == AF_INET6) {
+      auto address = *reinterpret_cast<const sockaddr_in6*>(each->ifa_addr);
+      address.sin6_port = port;
+      EXPECT_FALSE(can_connect(address)) << each->ifa_name;
+    }
+  }
+  freeifaddrs(addresses);
+}
+
+TEST_F(ServerTest, ListsTheModelInUse) {
+  const json models = json::parse(running_.client().Get("/v1/models")->body);
+  EXPECT_EQ(models["object"], "list");
+  int loaded = 0;
+  for (const json& model : models["data"]) {
+    if (!model["loaded"]) continue;
+    ++loaded;
+    EXPECT_EQ(model["id"], "tiny-grouped-tied");
+  }
+  EXPECT_EQ(loaded, 1);
+}
+
+TEST_F(ServerTest, AnswersLikeTheEngineItself) {
+  const LoadedModel loaded(tiny);
+  const std::vector<ChatMessage> messages = {{"system", "Be brief."}, {"user", "is 42"}, {"assistant", "yes"}, {"user", "is 7"}};
+  Generation direct(loaded, chat_prompt(loaded.tokenizer, messages),
+                    {.sampling = {.temperature = 0}, .max_tokens = 20, .stop_tokens = end_of_answer(loaded.tokenizer)});
+  std::string expected;
+  while (direct.finish_reason() == FinishReason::none) expected += direct.step();
+  ASSERT_FALSE(expected.empty());
+
+  json request = question();
+  request["messages"] = json::array();
+  for (const auto& [role, content] : messages) request["messages"].push_back({{"role", role}, {"content", content}});
+  const auto result = running_.client().Post(chat, request.dump(), json_type);
+  ASSERT_TRUE(result);
+  EXPECT_EQ(result->status, 200);
+  const json answer = json::parse(result->body);
+  EXPECT_EQ(answer["object"], "chat.completion");
+  EXPECT_EQ(answer["model"], "tiny-grouped-tied");
+  EXPECT_EQ(answer["choices"][0]["message"], json({{"role", "assistant"}, {"content", expected}}));
+  EXPECT_EQ(answer["choices"][0]["finish_reason"], "length");
+  const auto prompt = direct.statistics().prompt_tokens;
+  EXPECT_EQ(answer["usage"], json({{"prompt_tokens", prompt}, {"completion_tokens", 20}, {"total_tokens", prompt + 20}}));
+  EXPECT_GT(answer["timings"]["first_token_seconds"], 0);
+  EXPECT_GT(answer["timings"]["tokens_per_second"], 0);
+
+  request["stream"] = true;
+  for (const bool include_usage : {false, true}) {
+    request["stream_options"] = {{"include_usage", include_usage}};
+    const auto streamed = running_.client().Post(chat, request.dump(), json_type);
+    ASSERT_TRUE(streamed);
+    EXPECT_EQ(streamed->get_header_value("Content-Type"), "text/event-stream");
+    std::vector<json> events = events_of(streamed->body);
+    ASSERT_GT(events.size(), 4u);
+    EXPECT_EQ(events.back(), "[DONE]");
+    events.pop_back();
+    if (include_usage) {
+      EXPECT_EQ(events.back()["usage"], answer["usage"]);
+      EXPECT_TRUE(events.back()["choices"].empty());
+      EXPECT_TRUE(events.back().contains("timings"));
+      events.pop_back();
+    }
+    EXPECT_EQ(events.front()["choices"][0]["delta"]["role"], "assistant");
+    EXPECT_EQ(events.back()["choices"][0]["finish_reason"], "length");
+    std::string text;
+    for (const json& event : events) {
+      EXPECT_EQ(event["object"], "chat.completion.chunk");
+      EXPECT_EQ(event["id"], events.front()["id"]);
+      text += event["choices"][0]["delta"].value("content", "");
+    }
+    EXPECT_EQ(text, expected);
+  }
+}
+
+TEST_F(ServerTest, UsesTheSettingsOfTheRequest) {
+  const auto answer_to = [&](const json& changes) {
+    json request = question();
+    request.update(changes);
+    const auto result = running_.client().Post(chat, request.dump(), json_type);
+    EXPECT_EQ(result->status, 200) << result->body;
+    return json::parse(result->body)["choices"][0]["message"]["content"].get<std::string>();
+  };
+  const std::string usual = answer_to(json::object());
+  const std::size_t letter = usual.find_first_of("abcdefghijklmnopqrstuvwxyz", usual.size() / 2);
+  ASSERT_NE(letter, std::string::npos);
+  const std::string stop(1, usual[letter]);
+  EXPECT_EQ(answer_to({{"stop", stop}}), usual.substr(0, usual.find(stop)));
+  EXPECT_EQ(answer_to({{"stop", {"never comes", stop}}}), usual.substr(0, usual.find(stop)));
+  EXPECT_EQ(answer_to({{"max_tokens", nullptr}, {"max_completion_tokens", 20}}), usual);
+  EXPECT_EQ(answer_to({{"model", "tiny-grouped-tied"}, {"n", 1}, {"logprobs", false}, {"top_k", 5}, {"top_p", 1}}), usual);
+  const json hot = {{"temperature", 1}, {"seed", 7}};
+  EXPECT_EQ(answer_to(hot), answer_to(hot));
+  EXPECT_NE(answer_to(hot), answer_to({{"temperature", 1}, {"seed", 8}}));
+  EXPECT_NE(answer_to({{"temperature", 1}}), answer_to({{"temperature", 1}})) << "without a seed, every answer is different";
+}
+
+// Sends these bytes and returns everything that comes back until the server closes the connection.
+std::string send_raw(int port, const std::string& bytes) {
+  const int connection = socket(AF_INET, SOCK_STREAM, 0);
+  const sockaddr_in address = this_computer(port);
+  EXPECT_EQ(connect(connection, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
+  EXPECT_EQ(send(connection, bytes.data(), bytes.size(), 0), std::ssize(bytes));
+  const timeval patience{.tv_sec = 10, .tv_usec = 0};
+  setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof(patience));
+  std::string answer;
+  char buffer[4096];
+  while (const auto size = recv(connection, buffer, sizeof(buffer), 0)) {
+    if (size < 0) break;
+    answer.append(buffer, static_cast<std::size_t>(size));
+  }
+  close(connection);
+  return answer;
+}
+
+TEST_F(ServerTest, RefusesOtherWebsites) {
+  const std::string port = std::to_string(running_.server.port());
+  const std::vector<std::pair<httplib::Headers, bool>> cases = {
+      {{}, true},
+      {{{"Host", "localhost:" + port}}, true},
+      {{{"Origin", "http://127.0.0.1:" + port}}, true},
+      {{{"Origin", "http://localhost:" + port}, {"Sec-Fetch-Site", "same-origin"}}, true},
+      {{{"Sec-Fetch-Site", "none"}}, true},
+      {{{"Host", "evil.example:" + port}}, false},
+      {{{"Host", "127.0.0.1"}}, false},
+      {{{"Host", "127.0.0.1:1"}}, false},
+      {{{"Host", "127.0.0.1:" + port + ".evil.example"}}, false},
+      {{{"Origin", "http://evil.example"}}, false},
+      {{{"Origin", "https://127.0.0.1:" + port}}, false},
+      {{{"Origin", "http://127.0.0.1:5173"}}, false},
+      {{{"Origin", "http://127.0.0.1:" + port + ".evil.example"}}, false},
+      {{{"Origin", "null"}}, false},
+      {{{"Origin", "http://127.0.0.1:" + port}, {"Origin", "http://evil.example"}}, false},
+      {{{"Sec-Fetch-Site", "cross-site"}}, false},
+      {{{"Sec-Fetch-Site", "same-site"}}, false},
+  };
+  for (const auto& [headers, allowed] : cases) {
+    SCOPED_TRACE(headers.empty() ? "no headers" : headers.begin()->first + ": " + headers.begin()->second);
+    auto client = running_.client();
+    for (const auto& result : {client.Get("/health", headers), client.Post(chat, headers, question().dump(), json_type)}) {
+      if (allowed) {
+        EXPECT_EQ(result->status, 200) << result->body;
+      } else {
+        expect_error(result, 403, "not_allowed");
+      }
+      EXPECT_FALSE(result->has_header("Access-Control-Allow-Origin"));
+    }
+  }
+  EXPECT_EQ(running_.client().Options(chat, {{"Origin", "http://evil.example"}})->status, 403);
+  EXPECT_TRUE(send_raw(running_.server.port(), "GET /health HTTP/1.0\r\n\r\n").starts_with("HTTP/1.1 403"));
+  const std::string two_hosts = std::format("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nHost: evil.example\r\nConnection: close\r\n\r\n", port);
+  EXPECT_TRUE(send_raw(running_.server.port(), two_hosts).starts_with("HTTP/1.1 4"));
+}
+
+// A website decides what is in the body of its request. If the server took that for a second request, the
+// website could write any Host and Origin it likes. The library closes the connection after every error.
+TEST_F(ServerTest, DoesNotTakeTheRestOfARefusedRequestForANewOne) {
+  const int port = running_.server.port();
+  const std::string hidden = std::format("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", port);
+  const std::string answer = send_raw(port, std::format("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://evil.example\r\n"
+                                                        "Content-Type: text/plain\r\nContent-Length: {}\r\n\r\n{}", port, hidden.size(), hidden));
+  EXPECT_TRUE(answer.starts_with("HTTP/1.1 403")) << answer;
+  EXPECT_EQ(answer.find("HTTP/1.1", 8), std::string::npos) << answer;
+}
+
+TEST_F(ServerTest, RefusesMalformedRequests) {
+  const auto with = [](const std::string& name, const json& value) {
+    json request = question();
+    request[name] = value;
+    return request.dump();
+  };
+  const auto message = [&](const json& value) { return with("messages", json::array({value})); };
+  const std::vector<std::string> bodies = {
+      "", "nonsense", "{", "[]", "42", "null", "{}", "{\"messages\": [}", "\xFF\xFE", std::string(100'000, '['),
+      std::string(400'000, '[') + std::string(400'000, ']'),
+      "{\"stop\": " + std::string(400'000, '[') + std::string(400'000, ']') + "}",
+      "{\"new\": " + std::string(400'000, '[') + std::string(400'000, ']') + "}",
+      "{\"messages\": [{\"role\": \"user\", \"content\": \"\xFF\"}]}",
+      with("messages", json::array()), with("messages", "Hi"), with("messages", nullptr), message("Hi"), message(json::object()),
+      message({{"role", "user"}}), message({{"content", "Hi"}}), message({{"role", "robot"}, {"content", "Hi"}}),
+      message({{"role", "user"}, {"content", 1}}), message({{"role", "user"}, {"content", nullptr}}),
+      message({{"role", "user"}, {"content", "Hi"}, {"extra", 1}}),
+      with("temperature", "hot"), with("temperature", -1), with("temperature", 2.5), with("top_p", 1.5), with("top_p", true),
+      with("top_k", -1), with("top_k", 1.5), with("seed", -1), with("seed", "x"), with("max_tokens", 0), with("max_tokens", -5),
+      with("max_tokens", 1e300), with("stop", ""), with("stop", 5), with("stop", {"a", "b", "c", "d", "e"}), with("stop", {1}),
+      with("stream", "yes"), with("stream_options", true), with("stream_options", {{"other", true}}), with("model", 7),
+      with("n", 2), with("tools", json::array()), with("temprature", 1), with(std::string(1000, 'x'), 1),
+  };
+  auto client = running_.client();
+  for (const std::string& body : bodies) {
+    SCOPED_TRACE(body.substr(0, 200));
+    expect_error(client.Post(chat, body, json_type), 400, "invalid_request");
+  }
+  expect_error(client.Post(chat, question().dump(), "text/plain"), 415, "not_json");
+  expect_error(client.Post(chat, with("model", "another"), json_type), 404, "model_not_loaded");
+  expect_error(client.Get("/nothing"), 404, "not_found");
+  expect_error(client.Get("/%FF%00"), 404, "not_found");
+  expect_error(client.Post("/health", "{}", json_type), 404, "not_found");
+  EXPECT_TRUE(send_raw(running_.server.port(), "nonsense\r\n\r\n").starts_with("HTTP/1.1 400"));
+  EXPECT_EQ(client.Post(chat, question().dump(), json_type)->status, 200) << "still works after all of that";
+}
+
+TEST_F(ServerTest, RefusesTooMuch) {
+  auto client = running_.client();
+  json request = question(std::string(100'000, 'a'));
+  expect_error(client.Post(chat, request.dump(), json_type), 400, "too_long");
+  expect_error(client.Post(chat, question(std::string(100'001, 'a')).dump(), json_type), 400, "invalid_request");
+  request = question("a");
+  while (request["messages"].size() < 1000) request["messages"].push_back(request["messages"][0]);
+  expect_error(client.Post(chat, request.dump(), json_type), 400, "too_long");
+  request["messages"].push_back(request["messages"][0]);
+  expect_error(client.Post(chat, request.dump(), json_type), 400, "invalid_request");
+  expect_error(client.Post(chat, std::string(1'000'001, ' '), json_type), 413, "too_large");
+  // The same, but without saying the size beforehand.
+  const std::string spaces(10'000, ' ');
+  const auto endless = [&](std::size_t, httplib::DataSink& sink) { return sink.write(spaces.data(), spaces.size()); };
+  const auto result = client.Post(chat, endless, json_type);
+  if (result) expect_error(result, 413, "too_large");
+  EXPECT_EQ(running_.client().Post(chat, question().dump(), json_type)->status, 200);
+}
+
+TEST_F(ServerTest, AnswersManyClients) {
+  std::vector<std::future<std::string>> answers;
+  const auto ask = [&](int number) {
+    const auto result = running_.client().Post(chat, question("is " + std::to_string(number)).dump(), json_type);
+    return result ? json::parse(result->body)["choices"][0]["message"]["content"].get<std::string>() : to_string(result.error());
+  };
+  for (int i = 0; i < 16; ++i) answers.push_back(std::async(std::launch::async, ask, i));
+  for (int i = 0; i < 16; ++i) EXPECT_EQ(answers[static_cast<std::size_t>(i)].get(), ask(i)) << i;
+}
+
+class EndlessServer : public ServerTest {
+ protected:
+  void SetUp() override { running_.load(folder_); }
+  // Stopping the server ends all answers, also if the test failed somewhere in the middle.
+  void TearDown() override {
+    running_.stop();
+    std::filesystem::remove_all(folder_);
+  }
+
+  // Lets somebody ask on a thread of their own. They are called when the first words arrive.
+  void ask_in_background(const json& request, const std::function<void()>& begun = [] {}) {
+    readers_.push_back(std::async(std::launch::async, [this, request, begun] {
+      std::string received;
+      auto client = running_.client();
+      client.Post(chat, httplib::Headers{}, request.dump(), json_type, [&](const char* data, std::size_t size) {
+        if (received.empty()) begun();
+        received.append(data, size);
+        return true;
+      });
+      return received;
+    }));
+  }
+  // Returns once the first words have arrived.
+  void start_endless_answer() {
+    const auto begun = std::make_shared<std::promise<void>>();
+    ask_in_background(endless_question(true), [begun] { begun->set_value(); });
+    ASSERT_EQ(begun->get_future().wait_for(10s), std::future_status::ready);
+  }
+
+  bool has(std::size_t running, std::size_t waiting) {
+    return within(5s, [&] {
+      const EngineStatus status = running_.engine.status();
+      return status.running == running && status.waiting == waiting;
+    });
+  }
+  std::shared_ptr<Answer> ask_engine(GenerationOptions options = {}) {
+    return running_.engine.ask(folder_.filename().string(), {{"user", "is 42"}}, std::move(options));
+  }
+
+  const std::filesystem::path folder_ = endless_model();
+  std::vector<std::future<std::string>> readers_;
+};
+
+TEST_F(EndlessServer, StopsWhenTheReaderOfAStreamLeaves) {
+  int pieces = 0;
+  auto client = running_.client();
+  client.Post(chat, httplib::Headers{}, endless_question(true).dump(), json_type, [&](const char*, std::size_t) { return ++pieces < 5; });
+  EXPECT_EQ(pieces, 5);
+  EXPECT_TRUE(has(0, 0));
+}
+
+TEST_F(EndlessServer, StopsWhenSomebodyWaitingForTheWholeAnswerLeaves) {
+  auto client = running_.client();
+  client.set_read_timeout(300ms);
+  auto gave_up = std::async(std::launch::async, [&] { return !client.Post(chat, endless_question(false).dump(), json_type); });
+  EXPECT_TRUE(has(1, 0));
+  EXPECT_TRUE(gave_up.get());
+  EXPECT_TRUE(has(0, 0));
+}
+
+TEST_F(EndlessServer, KeepsNoPlaceForSomebodyWhoLeft) {
+  start_endless_answer();
+  auto client = running_.client();
+  client.set_read_timeout(300ms);
+  auto gave_up = std::async(std::launch::async, [&] { return !client.Post(chat, question().dump(), json_type); });
+  EXPECT_TRUE(has(1, 1));
+  EXPECT_TRUE(gave_up.get());
+  EXPECT_TRUE(has(1, 0)) << "the first answer goes on";
+}
+
+TEST_F(EndlessServer, StillRespondsWhenTheLineIsFull) {
+  start_endless_answer();
+  for (std::size_t i = 0; i < Engine::most_waiting; ++i) ask_in_background(question());
+  EXPECT_TRUE(has(1, Engine::most_waiting));
+
+  auto client = running_.client();
+  client.set_read_timeout(5s);
+  const auto health = client.Get("/health");
+  ASSERT_TRUE(health) << to_string(health.error());
+  EXPECT_EQ(health->status, 200);
+  const auto refused = client.Post(chat, question().dump(), json_type);
+  ASSERT_TRUE(refused) << to_string(refused.error());
+  expect_error(refused, 429, "busy");
+  EXPECT_EQ(refused->get_header_value("Retry-After"), "1");
+}
+
+TEST_F(EndlessServer, TellsEverybodyWhenItShutsDown) {
+  start_endless_answer();
+  ask_in_background(question());
+  EXPECT_TRUE(has(1, 1));
+  running_.stop();
+  EXPECT_EQ(events_of(readers_[0].get()).back()["error"]["code"], "engine_failed");
+  const json error = json::parse(readers_[1].get())["error"];
+  EXPECT_EQ(error["code"], "engine_failed");
+  EXPECT_EQ(error["type"], "server_error");
+  const auto update = ask_engine()->next(0ms);
+  ASSERT_TRUE(update);
+  EXPECT_EQ(update->kind, Answer::Update::Kind::failed);
+}
+
+TEST_F(EndlessServer, DoesNotAnswerWithAnotherModel) {
+  const auto first = ask_engine({.sampling = {.temperature = 0}, .max_tokens = 1'000'000});
+  const auto second = ask_engine();
+  EXPECT_TRUE(has(1, 1));
+  running_.engine.load("tiny-grouped-tied", tiny);
+  EXPECT_FALSE(second->next(50ms)) << "the answer that is being written goes on";
+  running_.engine.cancel(*first);
+  const auto update = second->next(5s);
+  ASSERT_TRUE(update);
+  EXPECT_EQ(update->kind, Answer::Update::Kind::failed);
+  EXPECT_EQ(running_.engine.status().model, "tiny-grouped-tied");
+}
+
+}  // namespace
+}  // namespace homefire::test

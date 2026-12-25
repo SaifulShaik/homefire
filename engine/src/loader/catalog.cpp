@@ -62,12 +62,27 @@ const KnownModel& find_known_model(std::string_view name) {
   throw Error(std::format("There is no model called \"{}\". Homefire can download:{}", name, choices));
 }
 
+namespace {
+
+// The weights are downloaded last, so if they are there, everything is.
+bool is_installed(const KnownModel& model) {
+  return std::filesystem::exists(models_folder() / model.name / model.files.back().name);
+}
+
+}  // namespace
+
+std::vector<std::string> installed_models() {
+  std::vector<std::string> names;
+  for (const KnownModel& model : known_models()) {
+    if (is_installed(model)) names.emplace_back(model.name);
+  }
+  return names;
+}
+
 std::filesystem::path find_model_folder(std::string_view name_or_folder) {
   if (std::filesystem::exists(std::filesystem::path(name_or_folder) / "config.json")) return name_or_folder;
   const KnownModel& model = find_known_model(name_or_folder);
-  const auto folder = models_folder() / model.name;
-  // The weights come last, so if they are there, everything is.
-  if (std::filesystem::exists(folder / model.files.back().name)) return folder;
+  if (is_installed(model)) return models_folder() / model.name;
   throw Error(std::format("{0} isn't on this computer yet. Get it with: homefire download {0}", model.name));
 }
 

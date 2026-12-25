@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/error.h"
 #include "kv/cache.h"
 #include "model/loaded_model.h"
 #include "sampling/sampler.h"
@@ -33,12 +34,18 @@ struct GenerationStatistics {
   double tokens_per_second = 0;       // from the first token on. 0 if there are too few to tell
 };
 
+// The prompt leaves no room for an answer.
+class TooLongError : public Error {
+ public:
+  using Error::Error;
+};
+
 // Writes one answer in small steps. Whoever runs it can show the text right away, and can stop after any
 // step.
 class Generation {
  public:
-  // The model has to outlive this. Throws Error if the prompt is too long for the model, or an option
-  // makes no sense.
+  // The model has to outlive this. Throws TooLongError if the prompt is too long for the model, and Error
+  // if an option makes no sense.
   Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, GenerationOptions options);
 
   // Reads the next part of the prompt, or writes the next token. Returns the text this adds to the answer,

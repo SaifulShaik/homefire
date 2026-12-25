@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace homefire {
 
@@ -29,6 +31,9 @@ std::span<const KnownModel> known_models();
 // Finds a model by name, with or without its owner's name in front. Throws Error, listing the choices,
 // if there is no such model.
 const KnownModel& find_known_model(std::string_view name);
+
+// The names of the models that are on this computer.
+std::vector<std::string> installed_models();
 
 // The folder of a model on this computer, given the model's name or the folder itself. Throws Error if
 // the model isn't there.

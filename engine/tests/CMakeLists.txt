@@ -29,6 +29,7 @@ add_executable(homefire_tests
   reference_test.cpp
   safetensors_test.cpp
   sampler_test.cpp
+  server_test.cpp
   sha256_test.cpp
   tensor_test.cpp
   text_stream_test.cpp
@@ -42,4 +43,4 @@ target_compile_definitions(homefire_tests PRIVATE
   HOMEFIRE_MODELS="${PROJECT_SOURCE_DIR}/../models")
 
 include(GoogleTest)
-gtest_discover_tests(homefire_tests)
+gtest_discover_tests(homefire_tests PROPERTIES TIMEOUT 300)

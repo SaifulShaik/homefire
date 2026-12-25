@@ -1,6 +1,5 @@
 #include "sched/generation.h"
 
-#include "core/error.h"
 #include "model/forward.h"
 
 #include <algorithm>
@@ -26,7 +25,7 @@ Generation::Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, G
   if (options_.max_tokens == 0) throw Error("The answer needs room for at least one token.");
   const auto longest = static_cast<std::size_t>(loaded.model.config.max_positions);
   if (prompt_.size() >= longest) {
-    throw Error(std::format("This is too long for the model. It takes up {} tokens, and there is only room for {}, "
+    throw TooLongError(std::format("This is too long for the model. It takes up {} tokens, and there is only room for {}, "
                             "including the answer.", prompt_.size(), longest));
   }
   options_.max_tokens = std::min(options_.max_tokens, longest - prompt_.size());
