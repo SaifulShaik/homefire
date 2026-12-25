@@ -1,6 +1,6 @@
 #include "server/chat_request.h"
 
-#include <nlohmann/json.hpp>
+#include "server/request.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -14,49 +14,15 @@ namespace {
 
 using nlohmann::json;
 
-constexpr std::size_t most_messages = 1000;
-constexpr std::size_t longest_message = 100'000;
 constexpr std::size_t most_stop_strings = 4;
 constexpr std::size_t longest_stop_string = 1000;
 
-[[noreturn]] void refuse(const std::string& message) { throw RequestError(400, "invalid_request", message); }
-
-const std::string& read_text(std::string_view name, const json& value, std::size_t longest) {
-  if (!value.is_string()) refuse(std::format("\"{}\" has to be a text.", name));
-  const auto& text = value.get_ref<const std::string&>();
-  if (text.size() > longest) refuse(std::format("\"{}\" is too long. At most {} bytes are allowed.", name, longest));
-  return text;
-}
-
-bool read_yes_or_no(std::string_view name, const json& value) {
-  if (!value.is_boolean()) refuse(std::format("\"{}\" has to be true or false.", name));
-  return value.get<bool>();
-}
-
-double read_number(std::string_view name, const json& value) {
-  if (!value.is_number()) refuse(std::format("\"{}\" has to be a number.", name));
-  return value.get<double>();
-}
-
-std::uint64_t read_whole_number(std::string_view name, const json& value) {
-  if (!value.is_number_unsigned()) refuse(std::format("\"{}\" has to be a whole number, and not a negative one.", name));
-  return value.get<std::uint64_t>();
-}
-
 std::vector<ChatMessage> read_messages(const json& value) {
-  if (!value.is_array() || value.empty()) refuse("\"messages\" has to be a list with at least one message.");
-  if (value.size() > most_messages) refuse(std::format("There are too many messages. At most {} are allowed.", most_messages));
+  check_messages(value, [](const std::string&, const std::string& name, const json&) {
+    refuse(std::format("A message has no field \"{}\".", name.substr(0, 100)));
+  });
   std::vector<ChatMessage> messages;
-  for (const json& entry : value) {
-    if (!entry.is_object() || entry.size() != 2 || !entry.contains("role") || !entry.contains("content")) {
-      refuse("Every message needs a \"role\" and a \"content\", and nothing else.");
-    }
-    const std::string& role = read_text("role", entry["role"], 100);
-    if (role != "system" && role != "user" && role != "assistant") {
-      refuse("The \"role\" of a message has to be \"system\", \"user\" or \"assistant\".");
-    }
-    messages.push_back({role, read_text("content", entry["content"], longest_message)});
-  }
+  for (const json& message : value) messages.push_back({message["role"], message["content"]});
   return messages;
 }
 
@@ -81,9 +47,7 @@ void check_other_field(const std::string& name, const json& value) {
 
 }  // namespace
 
-ChatRequest parse_chat_request(std::string_view body) {
-  const json request = json::parse(body, nullptr, false);
-  if (!request.is_object()) refuse("The request has to be a JSON object.");
+ChatRequest read_chat_request(const json& request) {
   ChatRequest result;
   SamplingOptions& sampling = result.options.sampling;
   sampling.seed = std::random_device()();
@@ -117,7 +81,7 @@ ChatRequest parse_chat_request(std::string_view body) {
       check_other_field(name, value);
     }
   }
-  if (result.messages.empty()) refuse("\"messages\" is missing.");
+  if (result.messages.empty()) refuse("\"messages\" needs at least one message.");
   return result;
 }
 

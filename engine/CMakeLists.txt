@@ -78,6 +78,10 @@ add_library(homefire_engine STATIC
   src/sched/generation.cpp
   src/sched/step_log.cpp
   src/server/chat_request.cpp
+  src/server/completions.cpp
+  src/server/http.cpp
+  src/server/models.cpp
+  src/server/request.cpp
   src/server/server.cpp
   src/tokenizer/character_ranges.cpp
   src/tokenizer/chat.cpp

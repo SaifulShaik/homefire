@@ -1,17 +1,15 @@
 #include "server/server.h"
 
 #include "core/error.h"
-#include "support/models.h"
-#include "support/temporary.h"
+#include "support/server.h"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
-#include <gtest/gtest.h>
-#include <httplib.h>
 #include <ifaddrs.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <fstream>
@@ -22,46 +20,7 @@
 namespace homefire::test {
 namespace {
 
-using namespace std::chrono_literals;
-using nlohmann::json;
-
-const std::string tiny = HOMEFIRE_TEST_DATA "/tiny-grouped-tied";
 const std::string chat = "/v1/chat/completions";
-const std::string json_type = "application/json";
-
-bool within(std::chrono::milliseconds time, const std::function<bool()>& happened) {
-  const auto end = std::chrono::steady_clock::now() + time;
-  while (!happened()) {
-    if (std::chrono::steady_clock::now() > end) return false;
-    std::this_thread::sleep_for(2ms);
-  }
-  return true;
-}
-
-// An engine with its server, on any free port. Everything runs inside the test, but the requests go
-// through the network like real ones.
-class RunningServer {
- public:
-  RunningServer() : thread_([this] { server.run(); }) {}
-  ~RunningServer() { stop(); }
-
-  void load(const std::filesystem::path& folder) {
-    engine.load(folder.filename().string(), folder);
-    ASSERT_TRUE(within(10s, [&] { return engine.status().state == EngineStatus::State::ready; })) << engine.status().problem;
-  }
-  void stop() {
-    engine.stop();
-    server.stop();
-    if (thread_.joinable()) thread_.join();
-  }
-  httplib::Client client() const { return httplib::Client("127.0.0.1", server.port()); }
-
-  Engine engine;
-  Server server{engine, 0};
-
- private:
-  std::thread thread_;
-};
 
 json question(const std::string& text = "is 42") {
   return {{"messages", json::array({{{"role", "user"}, {"content", text}}})}, {"temperature", 0}, {"max_tokens", 20}};
@@ -98,25 +57,14 @@ std::vector<json> events_of(const std::string& stream) {
   return events;
 }
 
-class ServerTest : public ::testing::Test {
+class TinyServer : public ServerTest {
  protected:
   void SetUp() override { running_.load(tiny); }
-
-  void expect_error(const httplib::Result& result, int status, const std::string& code) {
-    ASSERT_TRUE(result) << to_string(result.error());
-    EXPECT_EQ(result->status, status) << result->body;
-    EXPECT_EQ(result->get_header_value("Content-Type"), json_type);
-    const json error = json::parse(result->body, nullptr, false);
-    ASSERT_TRUE(error.is_object() && error.contains("error")) << result->body;
-    EXPECT_EQ(error["error"]["code"], code);
-    EXPECT_EQ(error["error"]["type"], status == 429 || status >= 500 ? "server_error" : "invalid_request_error");
-    EXPECT_FALSE(error["error"]["message"].get<std::string>().empty());
-  }
 
   RunningServer running_;
 };
 
-TEST(Server, SaysHowTheEngineIsDoing) {
+TEST_F(ServerTest, SaysHowTheEngineIsDoing) {
   RunningServer running;
   auto client = running.client();
   const auto health = [&] { return json::parse(client.Get("/health")->body); };
@@ -136,7 +84,38 @@ TEST(Server, SaysHowTheEngineIsDoing) {
   EXPECT_EQ(client.Post(chat, question().dump(), json_type)->status, 200);
 }
 
-TEST(Server, APortBelongsToOneServer) {
+// A model that takes as long to load as the test wants. In the place of its tokenizer there is a pipe. Whoever
+// opens a pipe waits for the other side, so `gate` waits for the engine to begin, and the engine waits for the
+// gate to close. Then it fails, because nothing useful came through.
+class StuckModel {
+ public:
+  explicit StuckModel(const std::string& name) : folder(temporary_path(name)) {
+    std::filesystem::create_directories(folder);
+    mkfifo((folder / "tokenizer.json").c_str(), 0600);
+  }
+  ~StuckModel() { std::filesystem::remove_all(folder); }
+  std::ofstream gate() const { return std::ofstream(folder / "tokenizer.json"); }
+
+  const std::filesystem::path folder;
+};
+
+TEST_F(ServerTest, KeepsLoadingIfAnotherModelIsPickedInTheMeantime) {
+  RunningServer running;
+  const StuckModel first("first"), second("second");
+  running.engine.load("first", first.folder);
+  std::ofstream first_gate = first.gate();
+  running.engine.load("second", second.folder);
+  first_gate.close();
+  std::ofstream second_gate = second.gate();  // by now, the engine is done with the first one
+  EXPECT_EQ(running.engine.status().state, EngineStatus::State::loading) << "the first one's failure doesn't matter any more";
+  EXPECT_EQ(running.engine.status().model, "second");
+  EXPECT_EQ(running.engine.status().problem, "");
+  second_gate.close();
+  EXPECT_TRUE(within(5s, [&] { return running.engine.status().state == EngineStatus::State::failed; }));
+  EXPECT_FALSE(running.engine.status().problem.empty());
+}
+
+TEST_F(ServerTest, APortBelongsToOneServer) {
   Engine engine;
   const Server first(engine, 0);
   EXPECT_THROW(Server(engine, first.port()), Error);
@@ -169,7 +148,7 @@ bool can_connect(const Address& address) {
 }
 
 // Other computers reach this one through its other addresses. None of them may lead to the server.
-TEST(Server, CanOnlyBeReachedFromThisComputer) {
+TEST_F(ServerTest, CanOnlyBeReachedFromThisComputer) {
   const RunningServer running;
   const auto port = htons(static_cast<std::uint16_t>(running.server.port()));
   EXPECT_TRUE(can_connect(this_computer(running.server.port())));
@@ -190,7 +169,7 @@ TEST(Server, CanOnlyBeReachedFromThisComputer) {
   freeifaddrs(addresses);
 }
 
-TEST_F(ServerTest, ListsTheModelInUse) {
+TEST_F(TinyServer, ListsTheModelInUse) {
   const json models = json::parse(running_.client().Get("/v1/models")->body);
   EXPECT_EQ(models["object"], "list");
   int loaded = 0;
@@ -202,7 +181,7 @@ TEST_F(ServerTest, ListsTheModelInUse) {
   EXPECT_EQ(loaded, 1);
 }
 
-TEST_F(ServerTest, AnswersLikeTheEngineItself) {
+TEST_F(TinyServer, AnswersLikeTheEngineItself) {
   const LoadedModel loaded(tiny);
   const std::vector<ChatMessage> messages = {{"system", "Be brief."}, {"user", "is 42"}, {"assistant", "yes"}, {"user", "is 7"}};
   Generation direct(loaded, chat_prompt(loaded.tokenizer, messages),
@@ -255,7 +234,7 @@ TEST_F(ServerTest, AnswersLikeTheEngineItself) {
   }
 }
 
-TEST_F(ServerTest, UsesTheSettingsOfTheRequest) {
+TEST_F(TinyServer, UsesTheSettingsOfTheRequest) {
   const auto answer_to = [&](const json& changes) {
     json request = question();
     request.update(changes);
@@ -295,7 +274,7 @@ std::string send_raw(int port, const std::string& bytes) {
   return answer;
 }
 
-TEST_F(ServerTest, RefusesOtherWebsites) {
+TEST_F(TinyServer, RefusesOtherWebsites) {
   const std::string port = std::to_string(running_.server.port());
   const std::vector<std::pair<httplib::Headers, bool>> cases = {
       {{}, true},
@@ -336,7 +315,7 @@ TEST_F(ServerTest, RefusesOtherWebsites) {
 
 // A website decides what is in the body of its request. If the server took that for a second request, the
 // website could write any Host and Origin it likes. The library closes the connection after every error.
-TEST_F(ServerTest, DoesNotTakeTheRestOfARefusedRequestForANewOne) {
+TEST_F(TinyServer, DoesNotTakeTheRestOfARefusedRequestForANewOne) {
   const int port = running_.server.port();
   const std::string hidden = std::format("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", port);
   const std::string answer = send_raw(port, std::format("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://evil.example\r\n"
@@ -345,7 +324,7 @@ TEST_F(ServerTest, DoesNotTakeTheRestOfARefusedRequestForANewOne) {
   EXPECT_EQ(answer.find("HTTP/1.1", 8), std::string::npos) << answer;
 }
 
-TEST_F(ServerTest, RefusesMalformedRequests) {
+TEST_F(TinyServer, RefusesMalformedRequests) {
   const auto with = [](const std::string& name, const json& value) {
     json request = question();
     request[name] = value;
@@ -382,7 +361,7 @@ TEST_F(ServerTest, RefusesMalformedRequests) {
   EXPECT_EQ(client.Post(chat, question().dump(), json_type)->status, 200) << "still works after all of that";
 }
 
-TEST_F(ServerTest, RefusesTooMuch) {
+TEST_F(TinyServer, RefusesTooMuch) {
   auto client = running_.client();
   json request = question(std::string(100'000, 'a'));
   expect_error(client.Post(chat, request.dump(), json_type), 400, "too_long");
@@ -401,7 +380,7 @@ TEST_F(ServerTest, RefusesTooMuch) {
   EXPECT_EQ(running_.client().Post(chat, question().dump(), json_type)->status, 200);
 }
 
-TEST_F(ServerTest, AnswersManyClients) {
+TEST_F(TinyServer, AnswersManyClients) {
   std::vector<std::future<std::string>> answers;
   const auto ask = [&](int number) {
     const auto result = running_.client().Post(chat, question("is " + std::to_string(number)).dump(), json_type);
@@ -452,6 +431,7 @@ class EndlessServer : public ServerTest {
 
   const std::filesystem::path folder_ = endless_model();
   std::vector<std::future<std::string>> readers_;
+  RunningServer running_;
 };
 
 TEST_F(EndlessServer, StopsWhenTheReaderOfAStreamLeaves) {
@@ -502,13 +482,51 @@ TEST_F(EndlessServer, TellsEverybodyWhenItShutsDown) {
   ask_in_background(question());
   EXPECT_TRUE(has(1, 1));
   running_.stop();
-  EXPECT_EQ(events_of(readers_[0].get()).back()["error"]["code"], "engine_failed");
+  EXPECT_EQ(events_of(readers_[0].get()).back()["error"]["code"], "failed");
   const json error = json::parse(readers_[1].get())["error"];
-  EXPECT_EQ(error["code"], "engine_failed");
+  EXPECT_EQ(error["code"], "failed");
   EXPECT_EQ(error["type"], "server_error");
   const auto update = ask_engine()->next(0ms);
   ASSERT_TRUE(update);
   EXPECT_EQ(update->kind, Answer::Update::Kind::failed);
+}
+
+TEST_F(EndlessServer, CountsTheTimeInTheLine) {
+  const auto first = ask_engine({.sampling = {.temperature = 0}, .max_tokens = 1'000'000});
+  const auto second = ask_engine({.max_tokens = 1});
+  std::this_thread::sleep_for(200ms);
+  running_.engine.cancel(*first);
+  std::optional<Answer::Update> update;
+  do update = second->next(5s);
+  while (update && update->kind != Answer::Update::Kind::finished);
+  ASSERT_TRUE(update);
+  EXPECT_GE(update->statistics.seconds_to_first_token, 0.2);
+  EXPECT_LT(update->statistics.seconds_to_first_token, 5);
+  const std::vector<Step> steps = running_.engine.steps().since(0);
+  EXPECT_EQ(steps.back().first_token_seconds, update->statistics.seconds_to_first_token);
+}
+
+TEST_F(EndlessServer, SwitchesModels) {
+  Engine& engine = running_.engine;
+  const auto is = [&](EngineStatus::State state, const std::string& model) {
+    return engine.status().state == state && engine.status().model == model;
+  };
+  const auto endless = ask_engine({.sampling = {.temperature = 0}, .max_tokens = 1'000'000});
+  EXPECT_TRUE(has(1, 0));
+  // The status changes at once, although an answer is still being written.
+  engine.load("first", tiny);
+  EXPECT_TRUE(is(EngineStatus::State::loading, "first"));
+  engine.load("second", HOMEFIRE_TEST_DATA "/tiny-full-untied");
+  EXPECT_TRUE(is(EngineStatus::State::loading, "second"));
+  engine.cancel(*endless);
+  EXPECT_TRUE(within(5s, [&] { return is(EngineStatus::State::ready, "second"); }));
+
+  const auto answer = engine.ask("second", {{"user", "is 42"}}, {.max_tokens = 1});
+  EXPECT_EQ(answer->next(5s)->kind, Answer::Update::Kind::started);
+  engine.unload();
+  EXPECT_TRUE(is(EngineStatus::State::no_model, ""));
+  EXPECT_EQ(engine.ask("second", {{"user", "is 42"}}, {})->next(5s)->kind, Answer::Update::Kind::failed);
+  EXPECT_TRUE(is(EngineStatus::State::no_model, ""));
 }
 
 TEST_F(EndlessServer, DoesNotAnswerWithAnotherModel) {

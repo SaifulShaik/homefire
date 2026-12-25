@@ -27,6 +27,7 @@ add_executable(homefire_tests
   generation_test.cpp
   math_test.cpp
   model_files_test.cpp
+  models_api_test.cpp
   reference_test.cpp
   safetensors_test.cpp
   sampler_test.cpp

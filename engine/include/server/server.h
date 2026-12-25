@@ -1,5 +1,6 @@
 #pragma once
 
+#include "loader/download.h"
 #include "sched/engine.h"
 
 #include <memory>
@@ -14,7 +15,7 @@ class Server {
 
   // Takes the port right away, or any free one if it is 0. Throws Error if another program has it. The
   // engine has to outlive this.
-  Server(Engine& engine, int port);
+  Server(Engine& engine, int port, DownloadOptions downloads = {});
   ~Server();
   Server(const Server&) = delete;
   Server& operator=(const Server&) = delete;
