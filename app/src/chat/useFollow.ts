@@ -16,16 +16,21 @@ export function useFollow<Box extends HTMLElement>() {
   useEffect(() => {
     const element = box.current!;
     let before = element.scrollTop;
+    const left = () => element.scrollHeight - element.clientHeight - element.scrollTop;
+    const show = () => setAtEnd(following.current || left() < 8);
     const onScroll = () => {
       const now = element.scrollTop;
-      if (element.scrollHeight - element.clientHeight - now < 8) following.current = true;
-      // Being away from the end isn't enough: the text can grow faster than the view follows.
-      else if (now < before) following.current = false;
+      // The smallest step up counts, or the next word would pull a slow finger back down. A text that gets shorter
+      // moves the view up too, but leaves it at the very end. Being away from the end says nothing by itself: the
+      // text can grow faster than the view follows.
+      if (now < before) following.current = left() < 1;
+      else if (left() < 8) following.current = true;
       before = now;
-      setAtEnd(following.current);
+      show();
     };
     const sizes = new ResizeObserver(() => {
       if (following.current) element.scrollTop = element.scrollHeight;
+      show();
     });
     element.addEventListener('scroll', onScroll, { passive: true });
     sizes.observe(element);
