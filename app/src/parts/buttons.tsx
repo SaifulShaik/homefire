@@ -10,22 +10,22 @@ interface ButtonProps {
 // For what stands below an answer.
 export function QuietButton({ ref, onClick, children, label }: ButtonProps & { ref?: Ref<HTMLButtonElement> }) {
   return (
-    <button ref={ref} type="button" onClick={onClick} aria-label={label} className="flex min-h-8 items-center gap-1.5 rounded-[2px] px-2 text-[14.5px] text-soft hover:bg-panel hover:text-ink max-md:min-h-11">
+    <button ref={ref} type="button" onClick={onClick} aria-label={label} className="flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-[14.5px] text-soft hover:bg-panel hover:text-ink max-md:min-h-11">
       {children}
     </button>
   );
 }
 
-const lamp = 'flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-[1px] bg-lamp px-4 font-bold text-on-lamp inset-ring-[1.5px] inset-ring-on-lamp/55 enabled:hover:bg-bright-lamp enabled:active:translate-y-px disabled:bg-transparent disabled:font-semibold disabled:text-soft disabled:inset-ring-line';
+const lamp = 'flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-lamp px-4 font-bold text-on-lamp transition-transform duration-150 enabled:hover:bg-bright-lamp enabled:active:scale-[0.97] disabled:bg-transparent disabled:font-semibold disabled:text-soft disabled:inset-ring-[1.5px] disabled:inset-ring-line/70';
 
-// For the one thing to do next. It looks like a lit window.
+// For the one thing to do next. It has the color of the fire.
 export function LampButton({ onClick, children, submit = false, disabled = false }: ButtonProps & { submit?: boolean; disabled?: boolean }) {
   return <button type={submit ? 'submit' : 'button'} onClick={onClick} disabled={disabled} className={lamp}>{children}</button>;
 }
 
 export function PlainButton({ onClick, children }: ButtonProps) {
   return (
-    <button type="button" onClick={onClick} className="flex min-h-11 shrink-0 items-center gap-2 rounded-[1px] px-4 font-semibold inset-ring-[1.5px] inset-ring-line hover:inset-ring-ink">
+    <button type="button" onClick={onClick} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-4 font-semibold inset-ring-[1.5px] inset-ring-line hover:inset-ring-ember">
       {children}
     </button>
   );

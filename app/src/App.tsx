@@ -5,9 +5,12 @@ import { MessageBox } from './chat/MessageBox.tsx';
 import { Welcome } from './chat/Welcome.tsx';
 import { type Engine, useEngine } from './engine/useEngine.ts';
 import { type Activity, Header } from './Header.tsx';
+import { Horizon } from './sky/Horizon.tsx';
+import { Sky, type SkyHandle } from './sky/Sky.tsx';
 import { useIsWide } from './parts/media.ts';
 import { recall, remember } from './parts/memory.ts';
 import { Notice } from './parts/Notice.tsx';
+import { useTheme } from './parts/theme.ts';
 import { Sidebar } from './sidebar/Sidebar.tsx';
 import { api, chats } from './store.ts';
 
@@ -29,11 +32,15 @@ export function App() {
   const { engine, checkEngine } = useEngine(api);
   const isRunning = engine.status !== 'connecting' && engine.status !== 'gone';
   const isWide = useIsWide();
-  const [houseIsClosed, setHouseIsClosed] = useState(() => recall('house') === 'closed');  // in a wide window
-  const [drawerIsOpen, setDrawerIsOpen] = useState(false);  // in a narrow one, where the house covers the chat
+  const { theme, switchTheme } = useTheme();
+  const [listIsClosed, setListIsClosed] = useState(() => recall('chats') === 'closed');  // in a wide window
+  const [drawerIsOpen, setDrawerIsOpen] = useState(false);  // in a narrow one, where the list covers the chat
+  const [near, setNear] = useState<string | null>(null);  // the chat under the mouse, in the list or in the sky
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const sky = useRef<SkyHandle>(null);
+  const [room, aside, reading] = [useRef<HTMLDivElement>(null), useRef<HTMLElement>(null), useRef<HTMLDivElement>(null)];
 
   // A chat that isn't there, for example because it was deleted, leads to a new one.
   const inAddress = useChatInAddress();
@@ -73,7 +80,9 @@ export function App() {
   const draft = drafts[chat ?? ''] ?? '';
   const setDraft = (text: string) => setDrafts((all) => ({ ...all, [chat ?? '']: text }));
   const send = async (text: string) => {
+    const button = field.current!.form!.querySelector('[type=submit]')!.getBoundingClientRect();
     const id = await chats.ask(chat, text);
+    sky.current!.launch(button, id);
     setDraft('');
     setProblem(null);
     if (id !== chat) location.hash = addressOf(id);
@@ -91,12 +100,12 @@ export function App() {
     if (isWide && document.activeElement === document.body) field.current?.focus();
   }, [isWriting, isWide]);
 
-  const showsHouse = isWide ? !houseIsClosed : drawerIsOpen;
+  const showsList = isWide ? !listIsClosed : drawerIsOpen;
   const covered = !isWide && drawerIsOpen;
-  const toggleHouse = () => {
+  const toggleList = () => {
     if (!isWide) return setDrawerIsOpen(!drawerIsOpen);
-    setHouseIsClosed(!houseIsClosed);
-    remember('house', houseIsClosed ? null : 'closed');
+    setListIsClosed(!listIsClosed);
+    remember('chats', listIsClosed ? null : 'closed');
   };
   const closeDrawer = useCallback(() => setDrawerIsOpen(false), []);
   const startNew = useCallback(() => {
@@ -109,7 +118,7 @@ export function App() {
     addEventListener('keydown', onKey);
     return () => {
       removeEventListener('keydown', onKey);
-      document.getElementById('house-button')?.focus();
+      document.getElementById('chats-button')?.focus();
     };
   }, [covered, closeDrawer]);
 
@@ -118,18 +127,34 @@ export function App() {
   const activity: Activity = !writing ? null : writing.content ? 'writing' : othersWrite ? 'waiting' : 'reading';
   const hasUnsaved = Object.values(conversations).some(({ unsaved }) => unsaved !== null);
   const notice = engineProblem(engine, hasUnsaved) ?? problem;
+  const warmth = Object.values(conversations).some(({ writing }) => writing) ? 'working' : draft.trim() ? 'typing' : 'calm';
+  const pickIdea = (text: string) => {
+    setDraft(text);
+    field.current?.focus();
+  };
   return (
-    <div className="flex h-dvh overflow-hidden">
-      <Sidebar state={state} open={chat} isShown={showsHouse} onNew={startNew} onPick={closeDrawer} onProblem={setProblem} />
+    <div className="relative isolate flex h-dvh overflow-hidden">
+      <Sky ref={sky} state={state} open={chat} near={near} onNear={setNear} onIdea={pickIdea} theme={theme} room={room} quiet={[aside, reading]} />
+      <Horizon warmth={warmth} />
+      <Sidebar ref={aside} state={state} open={chat} isShown={showsList} onNew={startNew} onPick={closeDrawer} onNear={setNear} onProblem={setProblem} />
       {covered && <div onClick={closeDrawer} className="fixed inset-0 z-5 bg-shade" />}
-      <div inert={covered} className="flex min-w-0 flex-1 flex-col">
-        <Header engine={engine} activity={activity} showsHouse={showsHouse} onToggleHouse={toggleHouse} />
-        {chat ? conversation && title !== undefined
-          ? <Conversation key={chat} chat={chat} title={title} content={conversation} isReady={engine.status === 'ready'} isRunning={isRunning} />
-          : <main className="flex-1" />
-          : <Welcome hasText={draft.trim() !== ''} />}
-        <MessageBox field={field} text={draft} onText={setDraft} onSend={send} onStop={() => chat && chats.stop(chat)} isReady={engine.status === 'ready'} isWriting={isWriting}
-          notice={notice && <Notice>{notice}</Notice>} />
+      {/* The sky lies behind all of this. Clicks have to get through to it wherever there is nothing else. */}
+      <div inert={covered} className="@container pointer-events-none relative flex min-w-0 flex-1 flex-col *:pointer-events-auto">
+        <div ref={room} className={`pointer-events-none! absolute top-16 bottom-52 ${chat ? 'right-0 bottom-28 left-0 @min-[60rem]:left-auto @min-[60rem]:w-[clamp(18rem,33cqw,34rem)]' : 'inset-x-3'}`} />
+        <Header engine={engine} activity={activity} showsList={showsList} onToggleList={toggleList} theme={theme} onSwitchTheme={switchTheme} />
+        <div className="pointer-events-none! relative flex min-h-0 flex-1">
+          <div className="relative flex min-w-0 flex-1 flex-col *:pointer-events-auto">
+            <div ref={reading} hidden={!chat} className="pointer-events-none! absolute inset-y-0 left-1/2 w-full max-w-180 -translate-x-1/2" />
+            {chat ? conversation && title !== undefined
+              ? <Conversation key={chat} chat={chat} title={title} content={conversation} isReady={engine.status === 'ready'} isRunning={isRunning} />
+              : <main className="flex-1" />
+              : <Welcome />}
+            <MessageBox field={field} text={draft} onText={setDraft} onSend={send} onStop={() => chat && chats.stop(chat)} isReady={engine.status === 'ready'} isWriting={isWriting}
+              notice={notice && <Notice>{notice}</Notice>} />
+          </div>
+          {/* Open sky next to an open chat, if the window is wide enough. */}
+          <div className={`shrink-0 transition-[width] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${chat ? 'w-0 @min-[60rem]:w-[clamp(18rem,33cqw,34rem)]' : 'w-0'}`} />
+        </div>
       </div>
     </div>
   );

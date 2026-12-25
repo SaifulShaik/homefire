@@ -13,13 +13,13 @@ function nameOf(day: Date, now: Date): string {
   return day.toLocaleDateString('en', { month: 'long', year: 'numeric' });
 }
 
-// Every group is a floor of the house. The chats have to come with the latest one first.
-export function floorsOf(chats: ChatSummary[], now = new Date()): { name: string; chats: ChatSummary[] }[] {
-  const floors: { name: string; chats: ChatSummary[] }[] = [];
+// The chats of each day together. They have to come with the latest one first.
+export function groupsOf(chats: ChatSummary[], now = new Date()): { name: string; chats: ChatSummary[] }[] {
+  const groups: { name: string; chats: ChatSummary[] }[] = [];
   for (const chat of chats) {
     const name = nameOf(new Date(chat.updated * 1000), now);
-    if (floors.at(-1)?.name === name) floors.at(-1)!.chats.push(chat);
-    else floors.push({ name, chats: [chat] });
+    if (groups.at(-1)?.name === name) groups.at(-1)!.chats.push(chat);
+    else groups.push({ name, chats: [chat] });
   }
-  return floors;
+  return groups;
 }

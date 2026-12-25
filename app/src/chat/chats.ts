@@ -13,11 +13,19 @@ export interface Conversation {
   unsaved: string | null;
 }
 
+export interface Text {
+  updated: number;
+  text: string;
+  asked: string;
+  said: string;  // by the model
+  lengths: number[];  // of all messages
+}
+
 export interface State {
   list: ChatSummary[] | null;  // the latest one first. Null until it has arrived
   unreadable: number;  // chats whose files are damaged
   conversations: Record<string, Conversation>;  // the ones that have been opened
-  texts: Record<string, { updated: number; text: string }>;  // everything that was said, to search in it
+  texts: Record<string, Text>;  // everything that was said, to search in it and to draw the sky
 }
 
 const longestMessage = 100_000;  // bytes, the engine's limit
@@ -118,13 +126,15 @@ export class Chats {
       for (let chat = changed.pop(); chat; chat = changed.pop()) {
         const saved = await this.api.openChat(chat.id).catch(() => null);  // for example, it was just deleted
         if (!saved) continue;
-        const said = saved.messages.filter(({ role }) => role !== 'system').map(({ content }) => content);
-        texts[chat.id] = { updated: chat.updated, text: said.join(' ').replace(/\s+/g, ' ') };
+        const messages = saved.messages.filter(({ role }) => role !== 'system');
+        const from = (role: string) => messages.filter((message) => message.role === role).map(({ content }) => content).join(' ');
+        const text = messages.map(({ content }) => content).join(' ').replace(/\s+/g, ' ');
+        texts[chat.id] = { updated: chat.updated, text, asked: from('user'), said: from('assistant'), lengths: messages.map(({ content }) => content.length) };
       }
     };
     // Browsers only open six connections to one address. A few have to stay free for the rest of the app.
     await Promise.all([readSome(), readSome(), readSome()]);
-    this.set({ texts: { ...this.state.texts, ...texts } });
+    if (Object.keys(texts).length > 0) this.set({ texts: { ...this.state.texts, ...texts } });
   }
 
   // Tries again to save what couldn't be saved, for example because the engine wasn't running.

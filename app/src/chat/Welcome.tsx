@@ -1,11 +1,8 @@
-import { Window } from '../parts/drawings.tsx';
-
-// A new chat. Its window lights up with the first letter.
-export function Welcome({ hasText }: { hasText: boolean }) {
+// A new chat. The room above is for the sky, which shows all the others.
+export function Welcome() {
   return (
-    <main className="grid min-h-0 flex-1 place-content-center justify-items-center gap-5 overflow-y-auto px-8 py-6 text-center">
-      <Window light={hasText ? 'on' : 'off'} className="h-[120px] w-[104px] drop-shadow-[0_4px_12px_rgb(5_25_40/0.22)]" />
-      <h1 className="text-[28px]/[1.25] font-bold text-balance">What would you like to know?</h1>
+    <main className="pointer-events-none! flex min-h-0 flex-1 flex-col justify-end px-6 pb-4 text-center">
+      <h1 className="animate-rise text-[30px]/[1.2] font-bold tracking-[-0.01em] text-balance max-md:text-[25px]">What would you like to know?</h1>
     </main>
   );
 }

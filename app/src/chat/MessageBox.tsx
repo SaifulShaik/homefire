@@ -31,16 +31,16 @@ export function MessageBox({ field, text, onText, onSend, onStop, isReady, isWri
     isSending.current = false;
   };
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="mx-auto flex w-full max-w-166 flex-col gap-2 pt-1 pb-3.5 max-md:px-4">
+    <form onSubmit={(event) => { event.preventDefault(); void send(); }} className="mx-auto flex w-full max-w-174 flex-col gap-2 px-4 pt-1 pb-3">
       {notice ?? (problem && <Notice>{problem}</Notice>)}
-      <div className="flex items-end rounded-[2px] border-[3px] border-trim bg-panel p-[5px] shadow-[0_6px_18px_rgb(5_25_40/0.16)] outline-[1.5px] outline-line focus-within:outline-3 focus-within:outline-focus">
-        <TextField ref={field} value={text} onChange={onText} onSend={send} aria-label="Your message" placeholder="Ask something" className="flex-1 px-[11px] py-[9px] placeholder:text-soft" />
+      <div className="flex items-end rounded-[18px] bg-panel p-2 shadow-[0_14px_40px_rgb(3_8_24/0.45)] outline-[1.5px] outline-line focus-within:outline-3 focus-within:outline-focus">
+        <TextField ref={field} value={text} onChange={onText} onSend={send} aria-label="Your message" placeholder="Ask something" className="flex-1 px-3 py-[9px] placeholder:text-soft" />
         {isWriting
           // The button to send turns into this one. A double-click must not stop what its first click has started.
           ? <LampButton key="stop" onClick={(event) => { if (event.detail < 2) onStop(); }}><Icon name="stop" />Stop</LampButton>
           : <LampButton key="send" submit disabled={!canSend}>Send<Icon name="send" /></LampButton>}
       </div>
-      <p className="text-center text-[13.5px] text-soft">Answers can be wrong, so check what matters. Shift+Enter makes a new line.</p>
+      <p className="text-center text-[13.5px] text-on-planet">Everything stays on this computer. Answers can be wrong. Shift+Enter makes a new line.</p>
     </form>
   );
 }

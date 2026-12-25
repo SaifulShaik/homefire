@@ -31,14 +31,14 @@ export const Conversation = memo(function Conversation({ chat, title, content, i
 
   return (
     <div className="relative min-h-0 flex-1">
-      <main ref={box} tabIndex={0} aria-label="Conversation" className="h-full overflow-y-auto px-8 pt-2 pb-6 [--focus-offset:-4px] [scrollbar-color:var(--color-line)_transparent] max-md:px-4">
-        <div className="mx-auto flex max-w-166 flex-col gap-10">
+      <main ref={box} tabIndex={0} aria-label="Conversation" className="h-full overflow-y-auto px-8 pt-4 pb-8 [--focus-offset:-4px] [scrollbar-color:var(--color-line)_transparent] max-md:px-4">
+        <div className="mx-auto flex max-w-166 flex-col gap-11">
           <h1 className="sr-only">{title}</h1>
           {exchanges.map(({ index, question, answer }, i) => {
             const isLast = i === exchanges.length - 1;
             return (
               <Fragment key={index}>
-                {index === firstSeen && <p className="flex items-center gap-4 text-center text-[14.5px] text-soft before:h-[1.5px] before:flex-1 before:bg-line after:h-[1.5px] after:flex-1 after:bg-line">The model no longer sees what is above this line</p>}
+                {index === firstSeen && <p className="flex items-center gap-4 text-center text-[14.5px] text-soft before:flex-1 before:border-t-[1.5px] before:border-dashed before:border-line after:flex-1 after:border-t-[1.5px] after:border-dashed after:border-line">The model no longer sees what is above this line</p>}
                 <Exchange chat={chat} index={index} question={question} answer={isLast && writing ? writing : answer} isLast={isLast} isWriting={isLast && isWriting}
                   problem={isLast ? problem : null} canAsk={isReady && !isWriting} />
               </Fragment>
@@ -48,7 +48,7 @@ export const Conversation = memo(function Conversation({ chat, title, content, i
         </div>
       </main>
       {!atEnd && (
-        <button type="button" onClick={jump} className="absolute bottom-3 left-1/2 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-[2px] border-[3px] border-trim bg-panel px-4 font-semibold shadow-[0_6px_18px_rgb(5_25_40/0.25)] outline-[1.5px] outline-line hover:underline hover:underline-offset-4 focus-visible:outline-3 focus-visible:outline-focus">
+        <button type="button" onClick={jump} className="absolute bottom-3 left-1/2 flex min-h-11 -translate-x-1/2 items-center gap-2 rounded-full bg-panel px-4 font-semibold shadow-[0_8px_24px_rgb(3_8_24/0.4)] inset-ring-[1.5px] inset-ring-line hover:inset-ring-ember">
           Jump to latest<Icon name="down" />
         </button>
       )}

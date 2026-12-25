@@ -10,5 +10,5 @@ function mediaHook(query: string): () => boolean {
   return () => useSyncExternalStore(subscribe, () => media.matches);
 }
 
-export const usePrefersDark = mediaHook('(prefers-color-scheme: dark)');
+export const useIsCalm = mediaHook('(prefers-reduced-motion: reduce)');
 export const useIsWide = mediaHook('(min-width: 48rem)');  // the same limit as `md:` in the styles

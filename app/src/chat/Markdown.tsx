@@ -6,7 +6,7 @@ import { type Block, type Inline, parseInline, parseMarkdown } from './markdown.
 
 // Where the next word is going to appear.
 export function Cursor() {
-  return <span aria-hidden="true" className="ml-[0.15em] inline-block h-[1.05em] w-[0.5em] translate-y-[0.16em] bg-current" />;
+  return <span aria-hidden="true" className="ml-[0.15em] inline-block h-[1.05em] w-[0.5em] translate-y-[0.16em] rounded-[2px] bg-ember" />;
 }
 
 function Inlines({ parts }: { parts: Inline[] }) {
@@ -14,14 +14,14 @@ function Inlines({ parts }: { parts: Inline[] }) {
     switch (part.type) {
       case 'text': return part.text;
       case 'break': return <br key={i} />;
-      case 'code': return <code key={i} className="rounded-[2px] bg-panel px-[5px] py-0.5 font-mono text-[0.9em]">{part.text}</code>;
+      case 'code': return <code key={i} className="rounded-[5px] bg-panel px-[5px] py-0.5 font-mono text-[0.9em]">{part.text}</code>;
       case 'strong': return <strong key={i} className="font-bold"><Inlines parts={part.children} /></strong>;
       case 'emphasis': return <em key={i}><Inlines parts={part.children} /></em>;
       case 'deleted': return <del key={i}><Inlines parts={part.children} /></del>;
       case 'link':
         // The title shows where it really leads, because a model can write anything into the text.
         return (
-          <a key={i} href={part.address} title={part.address} target="_blank" rel="noopener noreferrer" className="font-semibold underline decoration-2 underline-offset-4 hover:decoration-lamp">
+          <a key={i} href={part.address} title={part.address} target="_blank" rel="noopener noreferrer" className="font-semibold underline decoration-2 underline-offset-4 decoration-link hover:decoration-ember">
             <Inlines parts={part.children} />
           </a>
         );
@@ -38,8 +38,8 @@ const colors: Record<Kind, string> = { keyword: 'font-semibold text-keyword', st
 function Code({ text, language, unfinished }: { text: string; language: string; unfinished: boolean }) {
   const pieces = useMemo(() => highlight(text, language), [text, language]);
   return (
-    <figure className="rounded-[3px] border-[1.5px] border-line bg-panel">
-      <figcaption className="flex min-h-9 items-center justify-between border-b-[1.5px] border-line pr-1.5 pl-3.5 text-sm text-soft">
+    <figure className="rounded-xl border-[1.5px] border-line/70 bg-panel">
+      <figcaption className="flex min-h-9 items-center justify-between border-b-[1.5px] border-line/50 pr-1.5 pl-3.5 text-sm text-soft">
         {language || 'code'}
         {!unfinished && <CopyButton text={text} label="Copy code" />}
       </figcaption>
@@ -75,7 +75,7 @@ function BlockView({ block, unfinished }: { block: Block; unfinished: boolean })
       return <hr className="border-t-[1.5px] border-line" />;
     case 'table':
       return (
-        <div tabIndex={0} role="region" aria-label="Table" className="overflow-x-auto rounded-[3px] border-[1.5px] border-line bg-panel">
+        <div tabIndex={0} role="region" aria-label="Table" className="overflow-x-auto rounded-xl border-[1.5px] border-line/70 bg-panel">
           <table className="w-full border-collapse">
             <thead className="border-b-[1.5px] border-line">
               <tr>{block.head.map((text, i) => <th key={i} className={`px-3.5 py-2 font-bold ${alignments[block.alignments[i] ?? 'left']}`}><Text text={text} unfinished={false} /></th>)}</tr>
@@ -95,7 +95,7 @@ function BlockView({ block, unfinished }: { block: Block; unfinished: boolean })
         const last = unfinished && i === block.items.length - 1;
         return (
           <li key={i} className={done === null ? 'pl-1' : 'relative list-none pl-1'}>
-            {done !== null && <span role="img" aria-label={done ? 'Done:' : 'Open:'} className="absolute top-[5px] -left-5 size-4 rounded-[2px] border-[1.5px] border-current [&>svg]:size-full">{done && <Icon name="done" />}</span>}
+            {done !== null && <span role="img" aria-label={done ? 'Done:' : 'Open:'} className="absolute top-[5px] -left-5 size-4 rounded-[4px] border-[1.5px] border-current [&>svg]:size-full">{done && <Icon name="done" />}</span>}
             <div className="flex flex-col gap-2">
               {blocks.length > 0 ? <Blocks blocks={blocks} unfinished={last} /> : last && <span><Cursor /></span>}
             </div>
