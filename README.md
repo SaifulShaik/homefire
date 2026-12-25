@@ -61,6 +61,22 @@ This is the smallest model, so expect wrong and odd answers. `./build/homefire c
 
 The engine keeps every weight as a 32-bit number for now. The 1.7B model would need about 7 GB of free memory for that, so it has to wait until the engine can use smaller numbers.
 
+## Let other programs use it
+
+```bash
+./build/homefire serve --model SmolLM2-135M-Instruct
+```
+
+This keeps the model loaded and answers questions at `http://127.0.0.1:4663`, until you press Ctrl-C. The chat app will use it too, once it exists. Try it from a second terminal window:
+
+```bash
+curl -N http://127.0.0.1:4663/v1/chat/completions -H "Content-Type: application/json" -d '{"messages": [{"role": "user", "content": "What is the capital of France?"}], "stream": true}'
+```
+
+The answer arrives in small pieces while it is being written. If you stop `curl` with Ctrl-C, the engine stops working on it too.
+
+The format is the one that OpenAI uses, so many existing tools work with it. [The API](docs/api.md) lists everything. Only programs on this computer can reach the server, and it refuses requests that come from a website.
+
 ## See how a model reads text
 
 A model doesn't see letters or words. It sees tokens, which are numbers that stand for common pieces of text.
@@ -85,6 +101,13 @@ A model doesn't see letters or words. It sees tokens, which are numbers that sta
 
 ## More
 
+- [The API](docs/api.md)
 - [How the project is organised](docs/architecture.md)
 - [How the engine's answers are checked](scripts/README.md)
 - [MIT license](LICENSE)
+
+## Thanks
+
+- To the makers of [SmolLM2](https://huggingface.co/collections/HuggingFaceTB/smollm2-6723884218bcda64b34d7db9) for the models.
+- To the makers of [nlohmann/json](https://github.com/nlohmann/json), [cpp-httplib](https://github.com/yhirose/cpp-httplib), [CLI11](https://github.com/CLIUtils/CLI11), [GoogleTest](https://github.com/google/googletest) and [curl](https://curl.se/libcurl/), which do the work around the engine.
+- To [LLM-Inference-Engine](https://github.com/joezhuo2/LLM-Inference-Engine), a project with the same goal for NVIDIA GPUs. The idea to let only a limited number of questions wait, and to tell everybody else to try again, comes from there.

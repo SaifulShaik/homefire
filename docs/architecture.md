@@ -54,6 +54,20 @@ One run of the model only gives scores for the next token. An answer takes many 
 
 The tests compare the first 50 tokens at temperature 0 with those of the `transformers` library. They are the same for all nine prompts, with the cache and without it.
 
+## The server
+
+`homefire serve` answers web requests, in the form that [the API](api.md) describes. Many of them can arrive at the same time, but only one thread ever touches the model: the engine thread.
+
+1. A web request runs on a thread of its own. It checks the question and puts it into a line. Up to 32 questions can wait there.
+2. The engine thread takes the first one and writes the answer in small steps. After every step it puts the news into a queue that belongs to this answer: it has started, there is new text, it is finished, or it failed.
+3. The web request takes the news out of that queue and sends it on.
+
+If the connection breaks, the web request cancels the answer. The engine looks for that before every step, so it stops almost at once and frees the memory. A question that is still waiting just leaves the line.
+
+The server only listens on 127.0.0.1, an address that other computers can't reach. But every website runs in a browser on this computer, so it could still try. The server therefore looks at what the browser says about who is asking, and refuses everything but its own app. Programs that aren't browsers don't say anything, and are let in.
+
+The line and the engine thread are in [`sched/engine.cpp`](../engine/src/sched/engine.cpp), and everything about web requests is in [`server/`](../engine/src/server).
+
 ## Engine folders
 
 `engine/include/` holds the headers and `engine/src/` holds the code behind them, in matching folders.
@@ -67,7 +81,7 @@ The tests compare the first 50 tokens at temperature 0 with those of the `transf
 | `gpu/` | Math on the GPU |
 | `model/` | The forward pass |
 | `kv/` | The key/value cache |
-| `sched/` | Running several requests together |
+| `sched/` | The engine thread, and running several requests together |
 | `sampling/` | Picking the next token |
 | `server/` | HTTP endpoints |
 | `cli/` | Commands |
@@ -80,4 +94,4 @@ The tests compare the first 50 tokens at temperature 0 with those of the `transf
 | `app/src/` | Chat, sidebar, settings and dashboard |
 | `app/src-tauri/` | The desktop window |
 | `scripts/` | Python checks against the `transformers` library, and benchmarks |
-| `docs/` | This page, and later the API and measured results |
+| `docs/` | This page, the API, and later measured results |

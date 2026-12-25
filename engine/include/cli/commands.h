@@ -12,6 +12,7 @@ namespace homefire {
 // the function that carries it out and returns the program's exit code.
 void add_chat_command(CLI::App& app, std::function<int()>& run);
 void add_download_command(CLI::App& app, std::function<int()>& run);
+void add_serve_command(CLI::App& app, std::function<int()>& run);
 void add_tokens_command(CLI::App& app, std::function<int()>& run);
 
 }  // namespace homefire

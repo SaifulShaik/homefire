@@ -93,6 +93,7 @@ add_executable(homefire
   src/cli/chat_command.cpp
   src/cli/download_command.cpp
   src/cli/main.cpp
+  src/cli/serve_command.cpp
   src/cli/tokens_command.cpp)
 target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11)
 
