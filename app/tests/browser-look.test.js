@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { appTest, startApp } from './support/app.js';
 import { wait } from './support/browser.js';
-import { describeFocus, measureContrast, smallTargets } from './support/look.js';
+import { contrastsIn, describeFocus, smallTargets } from './support/look.js';
 
 const app = startApp();
 const pictures = process.env.PICTURES;  // a folder, for somebody who wants to look at all of this
@@ -18,6 +18,12 @@ const chats = [
 ];
 const ids = {};
 
+const isReady = (page) => page.until(() => document.querySelector('header [role=status]')?.innerText === 'Ready');
+// The pages share what they remember, so one of them may start with the choice of the one before.
+async function wear(page, scheme) {
+  if (await page.run(() => document.documentElement.dataset.theme) !== scheme) await page.click(`Switch to ${scheme}`);
+}
+
 appTest('chats to look at', async () => {
   for (const chat of chats) {
     const response = await fetch(`${app.engine.url}/api/chats`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(chat) });
@@ -30,19 +36,20 @@ const pages = {
   everything: async (page) => { await page.run((id) => { location.hash = `#/chat/${id}`; }, ids.Everything); await page.until(() => document.querySelector('main table')); },
   editing: async (page) => { await page.click('Edit question'); await page.until(() => document.activeElement.matches('main textarea')); },
   problems: async (page) => { await page.run((id) => { location.hash = `#/chat/${id}`; }, ids['What went wrong']); await page.until(() => document.querySelector('main [role=alert]')); },
-  'the house': async (page, isNarrow) => { if (isNarrow) await page.click('Chats'); await page.click('Search chats'); await page.type('broke'); await page.until(() => document.querySelector('aside mark')); },
+  'the list of chats': async (page, isNarrow) => { if (isNarrow) await page.click('Chats'); await page.click('Search chats'); await page.type('broke'); await page.until(() => document.querySelector('aside mark')); },
   'deleting': async (page) => { await page.click('Delete What went wrong'); await page.until(() => document.querySelector('dialog')); },
 };
 for (const scheme of ['light', 'dark']) {
   for (const width of [1280, 390]) {
     appTest(`${scheme}, ${width} px wide`, async () => {
-      const page = await app.browser.open(app.engine.url, { scheme, width, height: width < 700 ? 844 : 800 });
-      await page.until(() => document.querySelector('header [role=status]')?.innerText === 'Ready');
+      const page = await app.browser.open(app.engine.url, { reduce: true, width, height: width < 700 ? 844 : 800 });
+      await isReady(page);
+      await wear(page, scheme);
       let lowest = Infinity, texts = 0;
       for (const [name, open] of Object.entries(pages)) {
         await open(page, width < 700);
         if (pictures) await page.picture(`${pictures}/${name.replaceAll(' ', '-')}-${scheme}-${width}.png`);
-        const found = await page.run(measureContrast);
+        const found = await contrastsIn(page);
         assert.deepEqual(found.filter(({ contrast, need }) => contrast < need), [], name);
         texts += found.length;
         lowest = Math.min(lowest, ...found.filter(({ need }) => need === 4.5).map(({ contrast }) => contrast));
@@ -55,6 +62,31 @@ for (const scheme of ['light', 'dark']) {
     });
   }
 }
+
+appTest('the glow of the horizon leaves everything above it readable', async () => {
+  const page = await app.browser.open(app.engine.url, { reduce: true, width: 1280, height: 600 });
+  await isReady(page);
+  app.engine.delay = 60;
+  await page.type('is 42');
+  await page.key('Enter');
+  await page.until(() => document.querySelector('header [role=status]').innerText === 'Writing');
+  for (const scheme of ['light', 'dark']) {
+    await pages.everything(page);
+    await wear(page, scheme);
+    await page.run(() => document.querySelector('main').scrollTo(0, 1e6));
+    await wait(100);
+    if (pictures) await page.picture(`${pictures}/glow-${scheme}.png`);
+    const found = await contrastsIn(page);
+    assert.ok(await page.run(() => document.querySelector('aside nav .animate-breathe')), 'the model is still at work');
+    assert.deepEqual(found.filter(({ contrast, need }) => contrast < need), [], scheme);
+    console.log(`with the glow, ${scheme}: lowest contrast ${Math.min(...found.filter(({ need }) => need === 4.5).map(({ contrast }) => contrast)).toFixed(2)}`);
+  }
+  app.engine.delay = 0;
+  await page.until(() => !document.querySelector('aside nav .animate-breathe'));
+  const id = await page.run(() => [...document.querySelectorAll('aside nav a')].find(({ title }) => title === 'is 42').hash.split('/').at(-1));
+  assert.ok((await fetch(`${app.engine.url}/api/chats/${id}`, { method: 'DELETE' })).ok);
+  await page.close();
+});
 
 appTest('Tab reaches everything, and always shows where it is', async () => {
   const page = await app.browser.open(`${app.engine.url}/#/chat/${ids.Everything}`);
@@ -71,7 +103,7 @@ appTest('Tab reaches everything, and always shows where it is', async () => {
   assert.deepEqual(stops.filter(({ isVisible }) => !isVisible), []);
   // This one is only there while the end of the chat is out of sight.
   const names = stops.map(({ name }) => name).filter((name) => name !== 'Jump to latest');
-  assert.deepEqual(names, ['New chat', 'Search chats', 'What went wrong', 'Everything', 'Rename Everything', 'Delete Everything', 'Chats', 'Switch to dark',
+  assert.deepEqual(names, ['New chat', 'Search chats', 'What went wrong', 'Everything', 'Rename Everything', 'Delete Everything', 'Chats', 'Switch to light',
     'Conversation', 'a link', 'Table', 'Copy code', 'Code', 'Copy answer', 'Try again', 'Edit question', 'Your message']);
   await page.run(() => document.querySelector('main').scrollTo(0, 0));
   await page.until(() => [...document.querySelectorAll('button')].find((button) => button.innerText.trim() === 'Jump to latest')?.focus() === undefined && document.activeElement.innerText.trim() === 'Jump to latest');

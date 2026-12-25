@@ -59,9 +59,12 @@ appTest('renames, finds and deletes chats', async () => {
 });
 
 appTest('follows new text only for somebody who is at the end', async () => {
-  await app.page.look({ width: 1280, height: 420, scheme: 'light' });
-  app.engine.delay = 20;
+  await app.page.look({ width: 1280, height: 420 });
+  // The tiny model says something else every time, and one answer can be too short to fill the window.
   await app.startChat();
+  await app.ask('is 46');
+  await app.isDone(1);
+  app.engine.delay = 20;
   await app.ask('is 47');
   const place = () => app.page.run(() => { const { scrollTop, scrollHeight, clientHeight } = document.querySelector('main'); return { top: scrollTop, left: scrollHeight - clientHeight - scrollTop }; });
   await until(async () => { const { top, left } = await place(); return top > 60 && left < 2; }, 'the view to follow');
@@ -74,14 +77,19 @@ appTest('follows new text only for somebody who is at the end', async () => {
   await until(async () => (await place()).left < 2);
   await wait(300);
   assert.ok((await place()).left < 2, 'and it follows again');
+  // A finger on a trackpad starts with a few pixels.
+  await app.page.scroll(700, 200, -4);
+  await wait(300);
   app.engine.delay = 0;
-  await app.isDone(1);
-  await app.page.look({ width: 1280, height: 800, scheme: 'light' });
+  await app.isDone(2);
+  await wait(300);
+  assert.ok((await place()).left > 8, 'the smallest step up is enough to stay');
+  await app.page.look({ width: 1280, height: 800 });
   app.noErrors();
 });
 
 appTest('says when a long chat loses its oldest messages', async () => {
-  for (let answers = 2; answers < 6 && !(await app.page.run(() => document.querySelector('main').innerText.includes('no longer sees'))); ++answers) {
+  for (let answers = 3; answers < 7 && !(await app.page.run(() => document.querySelector('main').innerText.includes('no longer sees'))); ++answers) {
     await app.page.type('is 48');
     await app.page.key('Enter');
     await app.isDone(answers);
@@ -102,18 +110,16 @@ appTest('text from a model can not do anything', async () => {
   await page.close();
 });
 
-appTest('remembers day or night, and follows the computer otherwise', async () => {
+appTest('starts at night, and remembers whoever prefers the day', async () => {
   const background = () => app.page.run(() => getComputedStyle(document.body).backgroundImage);
-  const day = await background();
-  await app.page.click('Switch to dark');
   const night = await background();
+  await app.page.click('Switch to light');
+  const day = await background();
   assert.notEqual(night, day);
   await app.page.call('Page.reload');
   await app.isReady();
+  assert.equal(await background(), day);
+  await app.page.click('Switch to dark');
   assert.equal(await background(), night);
-  await app.page.click('Switch to light');
-  await app.page.look({ width: 1280, height: 800, scheme: 'dark' });
-  await until(async () => (await background()) === night, 'the app to follow the computer');
-  await app.page.look({ width: 1280, height: 800, scheme: 'light' });
   app.noErrors();
 });

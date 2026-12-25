@@ -15,7 +15,7 @@ appTest('answers a question while showing every word', async () => {
   assert.equal(await app.page.run(() => document.querySelector('textarea').value), 'is 42\nor not?');
   await app.page.key('Enter');
   await app.isWriting();
-  assert.ok(await app.page.run(() => document.querySelectorAll('.animate-smoke').length > 0 && document.querySelectorAll('.animate-flicker').length === 2), 'the chimney smokes, and the lights flicker');
+  assert.ok(await app.page.run(() => document.querySelector('aside nav li .animate-breathe') && document.querySelector('article .animate-stream')), 'the constellation in the list breathes, and the line next to the answer moves');
   const length = () => app.page.run(() => document.querySelector('article').innerText.length);
   const early = await length();
   await wait(200);
@@ -30,7 +30,7 @@ appTest('answers a question while showing every word', async () => {
 });
 
 appTest('one Enter too many does nothing, and a double-click does not stop its own question', async () => {
-  app.engine.delay = 5;
+  app.engine.delay = 20;
   await app.startChat();
   await app.page.key('Enter');
   await app.page.type('is 43');

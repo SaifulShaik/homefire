@@ -1,7 +1,8 @@
+import { wait } from './browser.js';
+
 // Measures in the page. These functions run in the browser, so they can't use anything from outside.
 
-// The contrast of every visible text with what is behind it. WCAG AA asks for 4.5, and for 3 if the text is large.
-export function measureContrast() {
+function readTexts() {
   // A canvas turns every way of writing a color into red, green, blue and opacity.
   const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
   const parse = (color) => {
@@ -9,40 +10,77 @@ export function measureContrast() {
     canvas.fillStyle = color;
     canvas.fillRect(0, 0, 1, 1);
     const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
-    return { r, g, b, a: a / 255 };
+    return [r, g, b, a / 255];
   };
-  const over = (top, under) => Object.fromEntries(['r', 'g', 'b'].map((part) => [part, top[part] * top.a + under[part] * (1 - top.a)]).concat([['a', 1]]));
-  const lightness = ({ r, g, b }) => [r, g, b].map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4)).reduce((sum, part, i) => sum + part * [0.2126, 0.7152, 0.0722][i], 0);
-  const ratio = (one, other) => {
-    const [dark, light] = [lightness(one), lightness(other)].sort((a, b) => a - b);
-    return (light + 0.05) / (dark + 0.05);
-  };
-  // Every color that can be behind an element. For a gradient or the boards of the house, that is more than one.
-  const behind = (element) => {
-    const layers = [];
-    const finish = (base) => layers.reduceRight((under, top) => over(top, under), base);
-    for (; element; element = element.parentElement) {
-      const { backgroundColor, backgroundImage } = getComputedStyle(element);
-      const color = parse(backgroundColor), others = element.matches('.stars') ? [] : [...backgroundImage.matchAll(/(?:rgba?|color|oklab|oklch)\([^)]+\)|#[0-9a-f]+/gi)].map(([text]) => parse(text)).filter(({ a }) => a > 0);
-      if (color.a === 1) return [color, ...others.map((other) => over(other, color))].map(finish);
-      if (others.length > 0) return others.map(finish);
-      if (color.a > 0) layers.push(color);
+  const found = [], inFront = document.querySelector('dialog') ?? document.body;
+  const add = (element, color, text, rects) => {
+    if (!inFront.contains(element) || element.closest('[inert], .sr-only, noscript, script') || !element.checkVisibility({ visibilityProperty: true })) return;
+    let opacity = 1, [left, top, right, bottom] = [0, 0, innerWidth, innerHeight];
+    for (let around = element; around; around = around.parentElement) {
+      const style = getComputedStyle(around), box = around.getBoundingClientRect();
+      opacity *= Number(style.opacity);
+      if (style.overflow !== 'visible') [left, top, right, bottom] = [Math.max(left, box.left), Math.max(top, box.top), Math.min(right, box.right), Math.min(bottom, box.bottom)];
     }
-    return [finish({ r: 255, g: 255, b: 255, a: 1 })];
-  };
-  const found = [];
-  const check = (element, color, text) => {
-    const { fontSize, fontWeight } = getComputedStyle(element), size = parseFloat(fontSize);
-    const need = size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700) ? 3 : 4.5;
-    found.push({ text: text.trim().slice(0, 30), need, contrast: Math.min(...behind(element).map((base) => ratio(over(parse(color), base), base))) });
+    const visible = [...rects].map((rect) => [Math.max(left, rect.left), Math.max(top, rect.top), Math.min(right, rect.right), Math.min(bottom, rect.bottom)]).filter(([left, top, right, bottom]) => right - left > 3 && bottom - top > 6);
+    // Something may float above it, such as the button that leads to the end of a chat.
+    const cover = visible[0] && document.elementFromPoint((visible[0][0] + visible[0][2]) / 2, (visible[0][1] + visible[0][3]) / 2)?.closest('button');
+    if (opacity < 0.1 || visible.length === 0 || (cover && !cover.contains(element))) return;
+    const { fontSize, fontWeight } = getComputedStyle(element), size = parseFloat(fontSize), [r, g, b, a] = parse(color);
+    found.push({ text: text.trim().slice(0, 30), need: size >= 24 || (size >= 18.66 && Number(fontWeight) >= 700) ? 3 : 4.5, color: [r, g, b, a * opacity], rects: visible });
   };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
-    const element = walker.currentNode.parentElement;
-    if (walker.currentNode.textContent.trim() && element.checkVisibility({ visibilityProperty: true }) && !element.closest('.sr-only, noscript, script')) check(element, getComputedStyle(element).color, walker.currentNode.textContent);
+    const { textContent: text, parentElement: element } = walker.currentNode, range = document.createRange();
+    range.selectNodeContents(walker.currentNode);
+    if (text.trim()) add(element, getComputedStyle(element).color, text, range.getClientRects());
   }
-  for (const field of document.querySelectorAll('input:placeholder-shown, textarea:placeholder-shown')) check(field, getComputedStyle(field, '::placeholder').color, field.placeholder);
-  return found.sort((one, other) => one.contrast / one.need - other.contrast / other.need);
+  for (const field of document.querySelectorAll('input:placeholder-shown, textarea:placeholder-shown')) add(field, getComputedStyle(field, '::placeholder').color, field.placeholder, [field.getBoundingClientRect()]);
+  return found;
+}
+
+async function hideTexts(isHidden) {
+  const sheet = new CSSStyleSheet();
+  if (isHidden) sheet.replaceSync('*, ::before, ::after, ::placeholder { color: transparent !important; caret-color: transparent !important; text-decoration-color: transparent !important; transition: none !important; }');
+  document.adoptedStyleSheets = [sheet];
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+}
+
+async function compareTexts(texts, picture) {
+  const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(picture), (letter) => letter.charCodeAt(0))], { type: 'image/png' }));
+  const context = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height }).getContext('2d', { willReadFrequently: true });
+  context.drawImage(bitmap, 0, 0);
+  const scale = bitmap.width / innerWidth;
+  const linear = Array.from({ length: 256 }, (_, value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+  const lightness = (r, g, b) => 0.2126 * linear[Math.round(r)] + 0.7152 * linear[Math.round(g)] + 0.0722 * linear[Math.round(b)];
+  return texts.map(({ text, need, color: [r, g, b, a], rects }) => {
+    const ratios = [];
+    for (const [left, top, right, bottom] of rects) {
+      const { data } = context.getImageData(Math.round(left * scale), Math.round(top * scale), Math.round((right - left) * scale), Math.round((bottom - top) * scale));
+      for (let i = 0; i < data.length; i += 4) {
+        const under = lightness(data[i], data[i + 1], data[i + 2]);
+        const over = lightness(r * a + data[i] * (1 - a), g * a + data[i + 1] * (1 - a), b * a + data[i + 2] * (1 - a));
+        ratios.push((Math.max(under, over) + 0.05) / (Math.min(under, over) + 0.05));
+      }
+    }
+    ratios.sort((one, other) => one - other);
+    return { text, need, contrast: ratios[Math.floor(ratios.length * 0.02)] };
+  });
+}
+
+// The contrast of every visible text with what is really behind it: takes a picture without the letters, and compares.
+// The sky is a picture too, so the styles alone wouldn't tell. WCAG AA asks for 4.5, and for 3 if the text is large.
+// Two of a hundred points may have less, because a tiny star behind a letter doesn't make it harder to read.
+export async function contrastsIn(page) {
+  // A chat scrolls to its end when it opens. Letters and picture have to be from the same moment.
+  let texts = await page.run(readTexts);
+  for (let before = null; JSON.stringify(texts) !== JSON.stringify(before);) {
+    await wait(80);
+    [before, texts] = [texts, await page.run(readTexts)];
+  }
+  await page.run(hideTexts, true);
+  const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
+  await page.run(hideTexts, false);
+  return page.run(compareTexts, texts, data);
 }
 
 // What has the focus, and whether that can be seen.

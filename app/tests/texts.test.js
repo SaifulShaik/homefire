@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { exchangesOf } from '../src/chat/exchanges.ts';
 import { titleFrom } from '../src/chat/title.ts';
 import { readEvents } from '../src/engine/events.ts';
-import { floorsOf } from '../src/sidebar/days.ts';
+import { groupsOf } from '../src/sidebar/days.ts';
 import { search } from '../src/sidebar/search.ts';
 
 test('titles come from the first line with something in it', () => {
@@ -51,9 +51,9 @@ test('sorts chats into the days of the calendar', () => {
   const now = new Date(2026, 10, 3, 0, 30);  // half an hour after midnight
   const at = (...date) => ({ id: date.join(), title: '', created: 0, updated: new Date(...date).getTime() / 1000 });
   const chats = [at(2026, 10, 3, 0, 31), at(2026, 10, 3, 0, 1), at(2026, 10, 2, 23, 59), at(2026, 10, 2, 0, 0), at(2026, 10, 1, 23, 59), at(2026, 9, 27, 0, 0), at(2026, 9, 26, 23, 0), at(2026, 9, 4), at(2026, 9, 3), at(2026, 8, 30), at(2025, 11, 31)];
-  assert.deepEqual(floorsOf(chats, now).map(({ name, chats }) => [name, chats.length]), [
+  assert.deepEqual(groupsOf(chats, now).map(({ name, chats }) => [name, chats.length]), [
     ['Today', 2], ['Yesterday', 2], ['Last 7 days', 2], ['Last 30 days', 2], ['October 2026', 1], ['September 2026', 1], ['December 2025', 1]]);
-  assert.deepEqual(floorsOf([], now), []);
+  assert.deepEqual(groupsOf([], now), []);
 });
 
 test('finds chats by their title and by what was said', () => {

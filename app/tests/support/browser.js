@@ -60,6 +60,17 @@ export async function startBrowser() {
   };
 }
 
+// Where something is, as soon as it has stopped moving. A busy computer draws late, so one look back isn't enough.
+export async function stillPlace(find) {
+  for (let before = await find(), calm = 0; ;) {
+    await wait(40);
+    const now = await find();
+    calm = Math.hypot(now.x - before.x, now.y - before.y) < 1 ? calm + 1 : 0;
+    if (calm === 4) return now;
+    before = now;
+  }
+}
+
 class Page {
   errors = [];  // what a person would see in the browser's console
 
@@ -83,7 +94,7 @@ class Page {
     await this.until(() => document.readyState === 'complete');
   }
 
-  async look({ width, height, scheme, reduce, scale = 1 }) {
+  async look({ width, height, scheme = 'light', reduce, scale = 1 }) {
     await this.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: false });
     await this.call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }] });
   }
@@ -120,15 +131,21 @@ class Page {
   type = (text) => this.call('Input.insertText', { text });
 
   // Clicks in the middle of an element, with the real mouse. It is found by its name for screen readers or its text.
+  // Things glide into their place, so this waits until the element stands still, as a person would.
   async click(name, { times = 1, inside = 'body', role = 'button, a, summary, input, textarea' } = {}) {
-    const { x, y } = await this.until((name, inside, role) => {
+    const find = () => this.until((name, inside, role) => {
       const nameOf = (element) => element.getAttribute('aria-label') ?? element.innerText.trim();
       const element = [...document.querySelectorAll(inside)].at(-1)?.querySelectorAll(role).values().filter((element) => element.checkVisibility() && nameOf(element) === name && !element.disabled).toArray().at(-1);
       if (!element) return null;
+      // Only what can shift this element counts: something around it, or a column that makes room.
+      const isGliding = document.getAnimations().some(({ playState, effect, transitionProperty }) => playState === 'running' && effect.getTiming().iterations !== Infinity &&
+        (transitionProperty === 'width' || effect.target.contains(element)));
+      if (isGliding) return null;
       element.scrollIntoView({ block: 'nearest' });
       const { left, top, width, height } = element.getBoundingClientRect();
       return { x: left + width / 2, y: top + height / 2 };
     }, name, inside, role);
+    const { x, y } = await stillPlace(find);
     await this.point(x, y);
     for (let clickCount = 1; clickCount <= times; ++clickCount) {
       if (clickCount > 1) await wait(80);  // no hand is faster than that
