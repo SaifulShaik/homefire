@@ -75,9 +75,9 @@ class ProgressDisplay {
   std::uint64_t last_tenth_ = ~std::uint64_t{0};
 };
 
-int download(const std::string& name, const std::string& models_folder) {
+int download(const std::string& name, const std::string& other_folder) {
   const KnownModel& model = find_known_model(name);
-  const auto parent = models_folder.empty() ? user_data_folder() / "models" : std::filesystem::path(models_folder);
+  const auto parent = other_folder.empty() ? models_folder() : std::filesystem::path(other_folder);
   const auto folder = parent / model.name;
   std::cout << std::format("{} ({})\n", model.name, readable_size(model.size()));
   // For the largest model this takes several seconds, which would otherwise look as if nothing happened.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <string_view>
 
@@ -28,5 +29,9 @@ std::span<const KnownModel> known_models();
 // Finds a model by name, with or without its owner's name in front. Throws Error, listing the choices,
 // if there is no such model.
 const KnownModel& find_known_model(std::string_view name);
+
+// The folder of a model on this computer, given the model's name or the folder itself. Throws Error if
+// the model isn't there.
+std::filesystem::path find_model_folder(std::string_view name_or_folder);
 
 }  // namespace homefire

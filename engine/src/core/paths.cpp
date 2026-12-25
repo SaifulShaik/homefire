@@ -19,4 +19,6 @@ std::filesystem::path user_data_folder() {
 #endif
 }
 
+std::filesystem::path models_folder() { return user_data_folder() / "models"; }
+
 }  // namespace homefire

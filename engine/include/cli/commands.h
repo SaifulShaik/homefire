@@ -11,5 +11,6 @@ namespace homefire {
 // Each of these adds one command to the program. If the user asks for that command, `run` is set to
 // the function that carries it out and returns the program's exit code.
 void add_download_command(CLI::App& app, std::function<int()>& run);
+void add_tokens_command(CLI::App& app, std::function<int()>& run);
 
 }  // namespace homefire

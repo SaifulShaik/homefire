@@ -75,7 +75,7 @@ target_link_libraries(homefire_engine PRIVATE CURL::libcurl nlohmann_json::nlohm
 set_source_files_properties(src/core/version.cpp PROPERTIES
   COMPILE_DEFINITIONS "HOMEFIRE_VERSION=\"${PROJECT_VERSION}\"")
 
-add_executable(homefire src/cli/download_command.cpp src/cli/main.cpp)
+add_executable(homefire src/cli/download_command.cpp src/cli/main.cpp src/cli/tokens_command.cpp)
 target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11)
 
 if(HOMEFIRE_BUILD_TESTS)

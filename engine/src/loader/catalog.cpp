@@ -1,6 +1,7 @@
 #include "loader/catalog.h"
 
 #include "core/error.h"
+#include "core/paths.h"
 
 #include <format>
 #include <numeric>
@@ -59,6 +60,15 @@ const KnownModel& find_known_model(std::string_view name) {
     choices += std::format("\n  {}", model.name);
   }
   throw Error(std::format("There is no model called \"{}\". Homefire can download:{}", name, choices));
+}
+
+std::filesystem::path find_model_folder(std::string_view name_or_folder) {
+  if (std::filesystem::exists(std::filesystem::path(name_or_folder) / "config.json")) return name_or_folder;
+  const KnownModel& model = find_known_model(name_or_folder);
+  const auto folder = models_folder() / model.name;
+  // The weights come last, so if they are there, everything is.
+  if (std::filesystem::exists(folder / model.files.back().name)) return folder;
+  throw Error(std::format("{0} isn't on this computer yet. Get it with: homefire download {0}", model.name));
 }
 
 }  // namespace homefire

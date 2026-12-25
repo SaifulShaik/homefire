@@ -6,6 +6,11 @@ set_tests_properties(refuses_unknown_option PROPERTIES WILL_FAIL TRUE)
 add_test(NAME lists_models_for_an_unknown_name COMMAND homefire download no-such-model)
 set_tests_properties(lists_models_for_an_unknown_name PROPERTIES
   PASS_REGULAR_EXPRESSION "no model called \"no-such-model\".*SmolLM2-1.7B-Instruct")
+add_test(NAME shows_tokens COMMAND homefire tokens --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied "is 42")
+set_tests_properties(shows_tokens PROPERTIES PASS_REGULAR_EXPRESSION "\"4\"\n +[0-9]+  \"2\"\n[0-9]+ tokens")
+add_test(NAME says_how_to_get_a_missing_model COMMAND homefire tokens --model SmolLM2-135M-Instruct "Hi")
+set_tests_properties(says_how_to_get_a_missing_model PROPERTIES
+  ENVIRONMENT "HOME=/no/such/home;XDG_DATA_HOME=" PASS_REGULAR_EXPRESSION "homefire download SmolLM2-135M-Instruct")
 
 add_executable(homefire_tests
   config_test.cpp
