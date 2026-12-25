@@ -22,6 +22,12 @@ namespace {
 
 constexpr std::size_t largest_request = 1'000'000;
 
+// What the browser may do for the app: use the app's own files and talk to this server, and nothing else. So
+// even if text from a model ever got into the page as code, it couldn't run, load anything or send anything.
+constexpr const char* app_rules =
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 // Whether a request comes from our own app or from a program on this computer, and not from a website.
 bool is_from_here(const httplib::Request& request, int port) {
   const auto is_ours = [port](std::string_view address) {
@@ -69,7 +75,7 @@ struct Server::Http {
   httplib::Server server;
 };
 
-Server::Server(Engine& engine, int port, DownloadOptions downloads)
+Server::Server(Engine& engine, int port, DownloadOptions downloads, const std::filesystem::path& app)
     : engine_(engine), http_(std::make_unique<Http>(std::move(downloads))) {
   httplib::Server& server = http_->server;
   // The library's own setting would let two programs share the port, and each would get some of the
@@ -83,6 +89,7 @@ Server::Server(Engine& engine, int port, DownloadOptions downloads)
   server.set_tcp_nodelay(true);  // words should go out one by one, not in larger packets
   server.set_payload_max_length(largest_request);
   server.set_default_headers({{"Cache-Control", "no-store"}, {"X-Content-Type-Options", "nosniff"}});
+  if (!app.empty()) add_app(app);
   add_routes();
 
   const std::string this_computer = "127.0.0.1";
@@ -97,6 +104,13 @@ Server::Server(Engine& engine, int port, DownloadOptions downloads)
 }
 
 Server::~Server() = default;
+
+void Server::add_app(const std::filesystem::path& folder) {
+  const httplib::Headers headers = {{"Content-Security-Policy", app_rules}, {"Referrer-Policy", "no-referrer"}};
+  if (!http_->server.set_mount_point("/", folder.string(), headers)) {
+    throw Error(std::format("The app's files can't be read. They should be in {}.", folder.string()));
+  }
+}
 
 void Server::add_routes() {
   httplib::Server& server = http_->server;
@@ -127,7 +141,9 @@ void Server::add_routes() {
   // For everything the library refuses by itself.
   server.set_error_handler([](const httplib::Request& request, httplib::Response& response) {
     if (!response.body.empty()) return;
-    if (response.status == 404) {
+    if (response.status == 404 && request.path == "/") {
+      reply(response, RequestError(404, "not_found", "The app isn't here, because it isn't built yet. The README says how to do that."));
+    } else if (response.status == 404) {
       reply(response, RequestError(404, "not_found", std::format("There is no {} {}.", request.method, request.path)));
     } else if (response.status == 413) {
       reply(response, RequestError(413, "too_large", std::format("The request is too large. At most {} bytes are allowed.", largest_request)));

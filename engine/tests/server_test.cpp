@@ -311,6 +311,59 @@ TEST_F(TinyServer, LeavesOutTheOldestMessagesIfAsked) {
 }
 
 // The app's files are sent as they are, and nothing outside their folder is.
+TEST_F(ServerTest, SendsTheApp) {
+  const auto outside = temporary_path("app"), folder = outside / "dist";
+  std::filesystem::create_directories(folder / "assets");
+  std::ofstream(outside / "secret.txt") << "secret";
+  std::ofstream(folder / "index.html") << "<!doctype html>the app";
+  std::ofstream(folder / "assets/app.js") << "start()";
+  std::ofstream(folder / "assets/app.css") << "body {}";
+  std::filesystem::create_symlink(outside / "secret.txt", folder / "way-out.txt");
+  Engine engine;
+  Server server(engine, 0, {}, folder);
+  std::thread serving([&] { server.run(); });
+  httplib::Client client("127.0.0.1", server.port());
+
+  for (const auto& [path, type, content] : std::vector<std::array<std::string, 3>>{
+           {"/", "text/html", "<!doctype html>the app"},
+           {"/assets/app.js", "text/javascript", "start()"},
+           {"/assets/app.css", "text/css", "body {}"}}) {
+    SCOPED_TRACE(path);
+    const auto result = client.Get(path);
+    EXPECT_EQ(result->status, 200);
+    EXPECT_TRUE(result->get_header_value("Content-Type").starts_with(type)) << result->get_header_value("Content-Type");
+    EXPECT_EQ(result->body, content);
+    EXPECT_EQ(result->get_header_value("X-Content-Type-Options"), "nosniff");
+    const std::string rules = result->get_header_value("Content-Security-Policy");
+    EXPECT_NE(rules.find("default-src 'none'"), std::string::npos) << rules;
+    EXPECT_NE(rules.find("frame-ancestors 'none'"), std::string::npos) << rules;
+    EXPECT_EQ(rules.find("unsafe"), std::string::npos) << rules;
+    expect_error(client.Get(path, httplib::Headers{{"Sec-Fetch-Site", "cross-site"}}), 403, "not_allowed");
+    expect_error(client.Get(path, httplib::Headers{{"Host", "evil.example"}}), 403, "not_allowed");
+  }
+  EXPECT_EQ(client.Get("/health")->status, 200) << "the API is still there";
+  expect_error(client.Get("/nothing.js"), 404, "not_found");
+  for (const std::string path : {"/../secret.txt", "/%2e%2e/secret.txt", "/assets/../../secret.txt", "/assets/..%2f..%2fsecret.txt",
+                                 "//secret.txt", "/..\\secret.txt", "/way-out.txt"}) {
+    const std::string answer = send_raw(server.port(), std::format("GET {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", path, server.port()));
+    EXPECT_TRUE(answer.starts_with("HTTP/1.1 4")) << path << "\n" << answer;
+    EXPECT_EQ(answer.find("\r\n\r\nsecret"), std::string::npos) << path;
+  }
+  engine.stop();
+  server.stop();
+  serving.join();
+  std::filesystem::remove_all(outside);
+}
+
+TEST_F(ServerTest, SaysIfTheAppIsNotBuilt) {
+  Engine engine;
+  EXPECT_THROW(Server(engine, 0, {}, "/no/such/folder"), Error);
+  const RunningServer running;
+  const auto result = running.client().Get("/");
+  expect_error(result, 404, "not_found");
+  EXPECT_NE(result->body.find("isn't built"), std::string::npos) << result->body;
+}
+
 TEST_F(TinyServer, UsesTheSettingsOfTheRequest) {
   const auto answer_to = [&](const json& changes) {
     json request = question();

@@ -6,10 +6,11 @@
 ./build/homefire serve --model SmolLM2-135M-Instruct
 ```
 
-The address is `http://127.0.0.1:4663`. On the keys of a phone, 4663 spells HOME. `--port` picks another one.
+The address is `http://127.0.0.1:4663`. On the keys of a phone, 4663 spells HOME. `--port` picks another one, and `--open` opens the app in the browser.
 
 | Address | Purpose |
 |---|---|
+| `/` | The app itself |
 | [`/health`](#get-health) | Is the engine ready? |
 | [`/v1/models`](#get-v1models) and [`/v1/chat/completions`](#post-v1chatcompletions) | Chat, in the OpenAI format |
 | [`/api/models`](#models) | Download, load and delete models |

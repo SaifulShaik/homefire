@@ -3,19 +3,20 @@
 #include "loader/download.h"
 #include "sched/engine.h"
 
+#include <filesystem>
 #include <memory>
 
 namespace homefire {
 
-// Answers web requests in the form that docs/api.md describes. It only listens on this computer, and
-// refuses requests that come from a website.
+// Answers web requests in the form that docs/api.md describes, and sends the app to the browser. It only
+// listens on this computer, and refuses requests that come from a website.
 class Server {
  public:
   static constexpr int usual_port = 4663;
 
   // Takes the port right away, or any free one if it is 0. Throws Error if another program has it. The
-  // engine has to outlive this.
-  Server(Engine& engine, int port, DownloadOptions downloads = {});
+  // engine has to outlive this. `app` is the folder with the app's files. Without it, there is only the API.
+  Server(Engine& engine, int port, DownloadOptions downloads = {}, const std::filesystem::path& app = {});
   ~Server();
   Server(const Server&) = delete;
   Server& operator=(const Server&) = delete;
@@ -32,6 +33,7 @@ class Server {
  private:
   struct Http;  // keeps the web server library out of this header
 
+  void add_app(const std::filesystem::path& folder);
   void add_routes();
 
   Engine& engine_;
