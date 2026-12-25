@@ -23,7 +23,8 @@ struct KnownModel {
   std::string_view revision;
   std::span<const ModelFile> files;
 
-  std::uint64_t size() const;  // of all its files together
+  std::uint64_t size() const;    // of all its files together
+  std::uint64_t memory() const;  // what its weights take up once they are loaded
 };
 
 std::span<const KnownModel> known_models();
@@ -31,6 +32,8 @@ std::span<const KnownModel> known_models();
 // Finds a model by name, with or without its owner's name in front. Throws Error, listing the choices,
 // if there is no such model.
 const KnownModel& find_known_model(std::string_view name);
+
+bool is_installed(const KnownModel& model);
 
 // The names of the models that are on this computer.
 std::vector<std::string> installed_models();

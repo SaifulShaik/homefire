@@ -2,8 +2,10 @@
 // in the ways real servers and connections do.
 
 #include "loader/download.h"
+#include "loader/downloader.h"
 
 #include "core/error.h"
+#include "core/paths.h"
 #include "core/sha256.h"
 #include "support/temporary.h"
 
@@ -85,6 +87,7 @@ class Download : public ::testing::Test {
         [this, content](std::size_t offset, std::size_t length, httplib::DataSink& sink) {
           // Small pieces, so that a stop or a cut lands in the middle of the file.
           const std::size_t size = std::min<std::size_t>(length, 50'000);
+          if (slow_) std::this_thread::sleep_for(std::chrono::milliseconds(10));
           if (cut_after_ > 0 && offset + size > cut_after_) {
             cut_after_ = 0;
             return false;
@@ -124,7 +127,7 @@ class Download : public ::testing::Test {
   fs::path folder_;
 
   std::atomic<int> busy_answers_ = 0;
-  std::atomic<bool> missing_ = false, ignore_ranges_ = false, damage_ = false, too_long_ = false;
+  std::atomic<bool> missing_ = false, ignore_ranges_ = false, damage_ = false, too_long_ = false, slow_ = false;
   std::atomic<std::size_t> cut_after_ = 0;
 
  private:
@@ -233,8 +236,13 @@ TEST_F(Download, RefusesMoreDataThanExpected) {
     EXPECT_LE(progress.done, progress.total) << "it should stop at the expected size, not fill the disk";
     return true;
   };
-  EXPECT_NE(error_from_download().find("arrived damaged"), std::string::npos);
-  EXPECT_FALSE(fs::exists(folder_ / "model.safetensors.part"));
+  // From a slow server, exactly the right file arrives first, and only then comes more.
+  for (const bool slow : {false, true}) {
+    slow_ = slow;
+    EXPECT_NE(error_from_download().find("arrived damaged"), std::string::npos) << (slow ? "slow" : "fast");
+    EXPECT_FALSE(fs::exists(folder_ / "model.safetensors.part"));
+    EXPECT_FALSE(fs::exists(folder_ / "model.safetensors"));
+  }
 }
 
 // Two at once would write into the same unfinished file.
@@ -262,7 +270,7 @@ TEST_F(Download, ExplainsWhatWentWrong) {
   EXPECT_LE(requests().size(), 2u) << "a missing file isn't worth another try";
 
   options_.server = "http://127.0.0.1:1";  // nothing listens there
-  EXPECT_NE(error_from_download().find("same command continues"), std::string::npos) << error_from_download();
+  EXPECT_NE(error_from_download().find("next try continues"), std::string::npos) << error_from_download();
 
   options_.server = "http://example.com";
   EXPECT_NE(error_from_download().find("http"), std::string::npos) << error_from_download();
@@ -280,6 +288,86 @@ TEST(Catalog, FindsModelsWithOrWithoutTheOwner) {
     EXPECT_EQ(model.files.size(), 4u);
     for (const ModelFile& file : model.files) EXPECT_EQ(file.sha256.size(), 64u) << file.name;
   }
+}
+
+TEST_F(Download, KnowsHowMuchIsThere) {
+  EXPECT_EQ(downloaded_size(model_, folder_), 0u);
+  cut_after_ = 1'000'000;
+  std::uint64_t latest = 0;
+  options_.on_progress = [&](const DownloadProgress& progress) {
+    latest = progress.done;
+    return progress.done < 900'000;
+  };
+  EXPECT_FALSE(download());
+  EXPECT_GE(latest, 900'000u);
+  EXPECT_EQ(downloaded_size(model_, folder_), latest) << "an unfinished file counts too";
+  options_.on_progress = [](const DownloadProgress&) { return true; };
+  EXPECT_TRUE(download());
+  EXPECT_EQ(downloaded_size(model_, folder_), model_.size());
+}
+
+TEST_F(Download, CanBeStoppedWhileItChecksWhatIsThere) {
+  options_.on_progress = [](const DownloadProgress& progress) { return progress.done < 2'500'000; };
+  EXPECT_FALSE(download());
+  const auto before = requests().size();
+  int checks = 0;
+  options_.on_progress = [&](const DownloadProgress& progress) { return !progress.checking || ++checks < 2; };
+  EXPECT_FALSE(download());
+  EXPECT_EQ(checks, 2);
+  EXPECT_EQ(requests().size(), before) << "the server wasn't asked for anything";
+  options_.on_progress = [](const DownloadProgress&) { return true; };
+  EXPECT_TRUE(download());
+  expect_complete();
+}
+
+TEST_F(Download, DeletesOnlyTheModel) {
+  EXPECT_NO_THROW(delete_model(model_, folder_)) << "nothing is there yet";
+  EXPECT_TRUE(download());
+  std::ofstream(folder_ / "model.safetensors.part") << "from another try";
+  std::ofstream(folder_ / "my notes.txt") << "important";
+  delete_model(model_, folder_);
+  EXPECT_EQ(read_file(folder_ / "my notes.txt"), "important");
+  EXPECT_EQ(std::distance(fs::directory_iterator(folder_), {}), 1);
+
+  fs::remove(folder_ / "my notes.txt");
+  EXPECT_TRUE(download());
+  delete_model(model_, folder_);
+  EXPECT_FALSE(fs::exists(folder_));
+}
+
+TEST_F(Download, RunsInTheBackground) {
+  const PrivateHome home;
+  folder_ = models_folder() / model_.name;
+  const KnownModel other = {"other-model", "owner/other-model", "abc123", files_};
+  Downloader downloader(options_);
+  const auto wait_until_done = [&] {
+    for (int i = 0; i < 5000 && !downloader.running().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return downloader.running().empty();
+  };
+
+  slow_ = true;
+  EXPECT_TRUE(downloader.start(model_));
+  EXPECT_EQ(downloader.running(), "small-model");
+  EXPECT_TRUE(downloader.start(model_)) << "it is being downloaded, so that is fine";
+  EXPECT_FALSE(downloader.start(other)) << "one at a time";
+  while (downloaded_size(model_, folder_) < 300'000) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  downloader.stop();
+  EXPECT_EQ(downloader.running(), "");
+  EXPECT_EQ(downloader.problem("small-model"), "") << "it was stopped on purpose";
+  const auto kept = downloaded_size(model_, folder_);
+  EXPECT_GE(kept, 300'000u);
+  EXPECT_LT(kept, model_.size());
+
+  slow_ = false;
+  EXPECT_TRUE(downloader.start(model_));
+  EXPECT_TRUE(wait_until_done());
+  expect_complete();
+  EXPECT_EQ(requests().back().find("model.safetensors bytes="), 0u) << "it went on where it had stopped";
+
+  EXPECT_TRUE(downloader.start(other));  // the server doesn't have this one
+  EXPECT_TRUE(wait_until_done());
+  EXPECT_NE(downloader.problem("other-model").find("404"), std::string::npos) << downloader.problem("other-model");
+  EXPECT_EQ(downloader.problem("small-model"), "");
 }
 
 }  // namespace

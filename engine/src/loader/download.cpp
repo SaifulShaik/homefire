@@ -25,6 +25,9 @@ namespace fs = std::filesystem;
 
 constexpr int tries_without_progress = 5;
 
+// Where a file is until it is complete.
+fs::path unfinished(const fs::path& file) { return file.string() + ".part"; }
+
 // Held during a download, because two at once would write into the same unfinished file and ruin it.
 // The system releases it when the program ends, even after a crash.
 class FolderLock {
@@ -50,15 +53,20 @@ class FolderLock {
 // doesn't have to be read again to check it.
 class PartialFile {
  public:
-  // Picks up whatever an earlier, interrupted download left behind.
-  explicit PartialFile(fs::path path) : path_(std::move(path)) {
+  explicit PartialFile(fs::path path) : path_(std::move(path)) {}
+
+  // Picks up whatever an earlier, interrupted download left behind. That takes several seconds for a large
+  // model, so it returns false as soon as keep_going does.
+  bool pick_up(const std::function<bool()>& keep_going) {
     std::ifstream earlier(path_, std::ios::binary);
     std::vector<char> buffer(1 << 20);
     while (earlier) {
+      if (!keep_going()) return false;
       earlier.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
       count({buffer.data(), static_cast<std::size_t>(earlier.gcount())});
     }
     open(std::ios::app);
+    return true;
   }
 
   std::uint64_t size() const { return size_; }
@@ -82,7 +90,7 @@ class PartialFile {
     if (file_.fail()) throw Error(std::format("Can't save {}. Is the disk full?", target.string()));
     if (size_ != expected.size || checksum_.finish() != expected.sha256) {
       fs::remove(path_);
-      throw Error(std::format("{} arrived damaged, so it was thrown away. Run the same command to fetch it again.",
+      throw Error(std::format("{} arrived damaged, so it was thrown away. Try again to fetch a new copy.",
                               expected.name));
     }
     fs::rename(path_, target);
@@ -210,19 +218,24 @@ bool wait_for(std::chrono::milliseconds time, const std::function<bool()>& keep_
   return keep_going();
 }
 
-// Returns false if keep_going did. It is given the number of bytes on disk.
+// Returns false if `report` did. It is given the number of bytes on disk, and whether they are still being
+// checked.
 bool download_file(const ModelFile& expected, const std::string& url, const fs::path& target,
-                   std::chrono::milliseconds retry_wait, const std::function<bool(std::uint64_t)>& keep_going) {
-  PartialFile file(target.string() + ".part");
+                   std::chrono::milliseconds retry_wait, const std::function<bool(std::uint64_t, bool)>& report) {
+  PartialFile file(unfinished(target));
+  std::error_code nothing_yet;
+  const auto left_behind = fs::file_size(unfinished(target), nothing_yet);
+  if (!file.pick_up([&] { return report(nothing_yet ? 0 : left_behind, true); })) return false;
   if (file.size() > expected.size) file.start_over();
 
   int tries_left = tries_without_progress;
   bool started_over = false;
   while (file.size() < expected.size) {
     const std::uint64_t size_before = file.size();
-    Transfer transfer{file, expected.size, [&] { return keep_going(file.size()); }};
+    Transfer transfer{file, expected.size, [&] { return report(file.size(), false); }};
     const Attempt attempt = fetch_the_rest(url, transfer);
 
+    if (transfer.too_long) file.start_over();  // not the right file, even if everything up to here looks fine
     if (attempt.result == CURLE_OK || transfer.too_long) break;  // finish() decides if it is the right file
     if (attempt.result == CURLE_ABORTED_BY_CALLBACK) return false;
     if (attempt.result == CURLE_WRITE_ERROR) {
@@ -236,7 +249,7 @@ bool download_file(const ModelFile& expected, const std::string& url, const fs::
     }
     if (file.size() > size_before) tries_left = tries_without_progress;
     if (!may_pass(attempt) || --tries_left == 0) {
-      throw Error(std::format("Can't download {}: {}. Everything that has arrived is kept, so the same command "
+      throw Error(std::format("Can't download {}: {}. Everything that has arrived is kept, so the next try "
                               "continues from there.",
                               expected.name, attempt.problem));
     }
@@ -263,7 +276,7 @@ bool download_model(const KnownModel& model, const fs::path& folder, const Downl
       continue;
     }
     missing.push_back(&file);
-    const auto arrived = fs::file_size(folder / std::format("{}.part", file.name), problem);
+    const auto arrived = fs::file_size(unfinished(folder / file.name), problem);
     still_needed += problem ? file.size : file.size - std::min(file.size, std::uint64_t{arrived});
   }
 
@@ -275,11 +288,39 @@ bool download_model(const KnownModel& model, const fs::path& folder, const Downl
 
   for (const ModelFile* file : missing) {
     const auto url = std::format("{}/{}/resolve/{}/{}", options.server, model.repository, model.revision, file->name);
-    const auto keep_going = [&](std::uint64_t size) { return options.on_progress({done + size, model.size()}); };
-    if (!download_file(*file, url, folder / file->name, options.retry_wait, keep_going)) return false;
+    const auto report = [&](std::uint64_t size, bool checking) {
+      return options.on_progress({done + size, model.size(), checking});
+    };
+    if (!download_file(*file, url, folder / file->name, options.retry_wait, report)) return false;
     done += file->size;
   }
   return true;
+}
+
+std::uint64_t downloaded_size(const KnownModel& model, const fs::path& folder) {
+  std::uint64_t size = 0;
+  for (const ModelFile& file : model.files) {
+    std::error_code missing;
+    auto arrived = fs::file_size(folder / file.name, missing);
+    if (missing) arrived = fs::file_size(unfinished(folder / file.name), missing);
+    if (!missing) size += std::min(std::uint64_t{arrived}, file.size);
+  }
+  return size;
+}
+
+void delete_model(const KnownModel& model, const fs::path& folder) {
+  if (!fs::exists(folder)) return;
+  std::error_code problem;
+  {
+    const FolderLock lock(folder);
+    for (const ModelFile& file : model.files) {
+      for (const fs::path& path : {folder / file.name, unfinished(folder / file.name)}) {
+        fs::remove(path, problem);
+        if (problem) throw Error(std::format("Can't delete {}: {}.", path.string(), problem.message()));
+      }
+    }
+  }
+  fs::remove(folder, problem);  // only works if it is empty, and otherwise it should stay
 }
 
 }  // namespace homefire

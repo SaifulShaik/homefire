@@ -46,6 +46,9 @@ constexpr KnownModel models[] = {
 
 }  // namespace
 
+// The files hold 16 bits per weight, and the engine works with 32.
+std::uint64_t KnownModel::memory() const { return 2 * files.back().size; }
+
 std::uint64_t KnownModel::size() const {
   return std::accumulate(files.begin(), files.end(), std::uint64_t{0},
                          [](std::uint64_t sum, const ModelFile& file) { return sum + file.size; });
@@ -62,14 +65,10 @@ const KnownModel& find_known_model(std::string_view name) {
   throw Error(std::format("There is no model called \"{}\". Homefire can download:{}", name, choices));
 }
 
-namespace {
-
 // The weights are downloaded last, so if they are there, everything is.
 bool is_installed(const KnownModel& model) {
   return std::filesystem::exists(models_folder() / model.name / model.files.back().name);
 }
-
-}  // namespace
 
 std::vector<std::string> installed_models() {
   std::vector<std::string> names;

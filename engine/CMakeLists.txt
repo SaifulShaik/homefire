@@ -65,6 +65,7 @@ add_library(homefire_engine STATIC
   src/cpu/math.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
+  src/loader/downloader.cpp
   src/loader/mapped_file.cpp
   src/loader/model_files.cpp
   src/loader/safetensors.cpp

@@ -13,6 +13,7 @@ namespace homefire {
 struct DownloadProgress {
   std::uint64_t done = 0;  // bytes of the whole model that are on disk
   std::uint64_t total = 0;
+  bool checking = false;  // still looking at what an earlier download left behind
 };
 
 struct DownloadOptions {
@@ -30,5 +31,12 @@ struct DownloadOptions {
 // and throws Error if it can't be finished.
 bool download_model(const KnownModel& model, const std::filesystem::path& folder,
                     const DownloadOptions& options = {});
+
+// How much of a model is in this folder already, in bytes. Works during a download too.
+std::uint64_t downloaded_size(const KnownModel& model, const std::filesystem::path& folder);
+
+// Deletes a model's files, also the unfinished ones, but nothing else that somebody put into the folder.
+// Throws Error if that doesn't work, or if the model is being downloaded.
+void delete_model(const KnownModel& model, const std::filesystem::path& folder);
 
 }  // namespace homefire

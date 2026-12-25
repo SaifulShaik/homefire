@@ -41,6 +41,7 @@ std::string readable_time(double seconds) {
 class ProgressDisplay {
  public:
   void show(const DownloadProgress& progress) {
+    if (progress.checking) return;  // reading from the disk would make the speed look far too good
     const auto now = Clock::now();
     if (!start_) start_ = {now, progress.done};
     const auto tenth = 10 * progress.done / progress.total;
