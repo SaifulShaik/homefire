@@ -1,8 +1,8 @@
 # Homefire
 
-Homefire will be a private AI chat app that runs entirely on your own computer: open it, pick a model and start chatting. The engine that runs the model is being written from scratch in C++20, with no inference library underneath.
+Homefire is a private AI chat app that runs entirely on your own computer. The engine that runs the model is written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** It can download a model and answer a question in the terminal. The app with its chat window comes later.
+**Status: early.** You can chat in the app or in the terminal. Settings, a page to download models and a live view of the engine are still missing from the app.
 
 ## Build it on a Mac
 
@@ -10,7 +10,7 @@ Homefire will be a private AI chat app that runs entirely on your own computer: 
 
    ```bash
    xcode-select --install
-   brew install cmake ninja
+   brew install cmake ninja node
    ```
 
 2. Build the engine and run it. The first time, this also downloads the small libraries it uses: nlohmann/json, cpp-httplib and CLI11, plus GoogleTest for the tests.
@@ -21,10 +21,18 @@ Homefire will be a private AI chat app that runs entirely on your own computer: 
    ./build/homefire --version
    ```
 
-3. Run the tests.
+3. Build the app. This downloads React, TypeScript, Vite and Tailwind CSS.
+
+   ```bash
+   npm --prefix app ci
+   npm --prefix app run build
+   ```
+
+4. Run the tests, if you like. The app's tests need Google Chrome, and skip a few if it isn't there.
 
    ```bash
    ctest --test-dir build --output-on-failure
+   npm --prefix app test
    ```
 
 ## Download a model
@@ -43,7 +51,19 @@ The model goes into `~/Library/Application Support/Homefire/models`. You can sto
 
 All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository.
 
-## Ask a question
+## Chat in the app
+
+```bash
+./build/homefire serve --open
+```
+
+This starts the engine and opens the app in your browser, at `http://127.0.0.1:4663`. It loads the model you used last, or the largest one that fits into your memory. Press Ctrl-C in the terminal to stop it.
+
+Your chats are saved on this computer, in `~/Library/Application Support/Homefire/chats`, and nowhere else. If a chat gets too long for the model, the app leaves out the oldest messages and tells you.
+
+Before the first word appears, the model has to read the whole chat. For now that takes about one second for every 125 tokens on a MacBook with an M2 chip.
+
+## Ask a question in the terminal
 
 ```bash
 ./build/homefire chat --model SmolLM2-135M-Instruct "What is the capital of France?"
@@ -67,7 +87,7 @@ The engine keeps every weight as a 32-bit number for now. That way the 1.7B mode
 ./build/homefire serve --model SmolLM2-135M-Instruct
 ```
 
-This keeps the model loaded and answers questions at `http://127.0.0.1:4663`, until you press Ctrl-C. The chat app will use it too, once it exists. Try it from a second terminal window:
+The address that the app uses is open to other programs on this computer too. Try it from a second terminal window:
 
 ```bash
 curl -N http://127.0.0.1:4663/v1/chat/completions -H "Content-Type: application/json" -d '{"messages": [{"role": "user", "content": "What is the capital of France?"}], "stream": true}'
@@ -110,4 +130,5 @@ A model doesn't see letters or words. It sees tokens, which are numbers that sta
 
 - To the makers of [SmolLM2](https://huggingface.co/collections/HuggingFaceTB/smollm2-6723884218bcda64b34d7db9) for the models.
 - To the makers of [nlohmann/json](https://github.com/nlohmann/json), [cpp-httplib](https://github.com/yhirose/cpp-httplib), [CLI11](https://github.com/CLIUtils/CLI11), [GoogleTest](https://github.com/google/googletest) and [curl](https://curl.se/libcurl/), which do the work around the engine.
+- To the makers of [React](https://react.dev), [TypeScript](https://www.typescriptlang.org), [Vite](https://vite.dev) and [Tailwind CSS](https://tailwindcss.com), which the app is built with.
 - To [LLM-Inference-Engine](https://github.com/joezhuo2/LLM-Inference-Engine), a project with the same goal for NVIDIA GPUs. The idea to let only a limited number of questions wait, and to tell everybody else to try again, comes from there.

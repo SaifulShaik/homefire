@@ -8,7 +8,7 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far the engine can download a model, read it and answer a question in the terminal. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
+So far you can chat with a model in the app, or ask it a question in the terminal. Settings, a page for the models and the dashboard are still missing from the app. The engine's math is checked against [known-correct answers](../scripts/README.md).
 
 ## From Hugging Face to memory
 
@@ -76,6 +76,19 @@ The server also does three things that don't need the engine thread:
 
 Before a model is loaded, its size is compared with the computer's memory. A quarter has to stay free, because a computer without free memory comes to a standstill.
 
+## The app
+
+The app is a web page that the server sends, so it comes from the same address as everything else and needs no internet. It is built with React, TypeScript, Vite and Tailwind CSS. There is no other library in it.
+
+- **State.** [`chats.ts`](../app/src/chat/chats.ts) holds all chats and does everything that can happen to them. The page only draws what is in there. A question is saved before the model gets it, and an answer when it ends. If saving fails, the app says so and keeps the text until it works.
+- **The engine.** The page asks `/health` every few seconds. When the engine stops, it says so, and when the engine is back, it goes on by itself: it loads the model that was used last and saves what couldn't be saved.
+- **Answers as text.** A model can write anything, also HTML that tries to run a program in the page. So [`markdown.ts`](../app/src/chat/markdown.ts) turns an answer into plain data such as "a heading with this text", and the page draws that. Nothing a model writes ever becomes HTML. Links only work if they lead to a website or an email address, and pictures become links, because loading one would tell its website that you are reading this. As a second lock, the server tells the browser to run only the app's own files.
+- **Long chats.** The app lets the engine leave out the oldest messages, and draws a line where the model's view of the chat begins.
+
+The look is called "Lights on": the list of chats is a red wooden house, and the open chat is the window with its light on. It flickers, and the chimney smokes, while the engine works.
+
+The app's tests use it like a person would: they start the real engine with a tiny model, open the page in the Chrome on this computer, and type, click and press keys. A small server in between can slow the engine down or cut an answer off, to see what the app does then. They also measure the contrast of every text, by day and by night, in a wide and a narrow window.
+
 ## Engine folders
 
 `engine/include/` holds the headers and `engine/src/` holds the code behind them, in matching folders.
@@ -99,7 +112,8 @@ Before a model is loaded, its size is compared with the computer's memory. A qua
 | Folder | What belongs there |
 |---|---|
 | `engine/tests/` | C++ tests, and the tiny models they use |
-| `app/src/` | Chat, sidebar, settings and dashboard |
+| `app/src/` | Chat, sidebar and what they share. Settings and dashboard come later |
+| `app/tests/` | The app's tests, with the real engine and a real browser |
 | `app/src-tauri/` | The desktop window |
 | `scripts/` | Python checks against the `transformers` library, and benchmarks |
 | `docs/` | This page, the API, and later measured results |
