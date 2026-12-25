@@ -196,6 +196,8 @@ Starts to download a model, or continues where an earlier download stopped. The 
 {"model": "SmolLM2-135M-Instruct"}
 ```
 
+Models come from `https://huggingface.co`. `homefire serve --mirror <address>` takes them from a copy of it instead, which is how the app's tests work without the internet. The files have to be the same ones either way, because the engine knows their checksums.
+
 ### DELETE /api/models/download
 
 Stops the download, if there is one, and keeps what has arrived. The response is empty, with status 204.

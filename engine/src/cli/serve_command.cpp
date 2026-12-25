@@ -43,7 +43,7 @@ bool open_in_browser(std::string address) {
   return problem == 0;
 }
 
-int serve(const std::string& model, int port, bool open) {
+int serve(const std::string& model, int port, bool open, const std::string& mirror) {
   const std::filesystem::path app = app_folder();
   if (open && app.empty()) {
     throw Error("The app isn't built yet. These two commands do that, in the project's folder:\n"
@@ -59,7 +59,9 @@ int serve(const std::string& model, int port, bool open) {
   pthread_sigmask(SIG_BLOCK, &signals, nullptr);
 
   Engine engine;
-  Server server(engine, port, {}, app);
+  DownloadOptions downloads;
+  if (!mirror.empty()) downloads.server = mirror;
+  Server server(engine, port, downloads, app);
   if (!model.empty()) {
     const auto folder = std::filesystem::weakly_canonical(find_model_folder(model));
     engine.load(folder.filename().string(), folder);
@@ -88,6 +90,7 @@ void add_serve_command(CLI::App& app, std::function<int()>& run) {
     std::string model;
     int port = Server::usual_port;
     bool open = false;
+    std::string mirror;
   };
   const auto arguments = std::make_shared<Arguments>();
   CLI::App* command = app.add_subcommand("serve", "Run the chat app, and let other programs on this computer use a model");
@@ -95,7 +98,9 @@ void add_serve_command(CLI::App& app, std::function<int()>& run) {
   command->add_option("--model", arguments->model, "The model to load, by name or by the folder it is in");
   command->add_option("--port", arguments->port, "The port to listen on. 0 takes any free one")
       ->check(CLI::Range(0, 65535))->capture_default_str();
-  command->callback([arguments, &run] { run = [arguments] { return serve(arguments->model, arguments->port, arguments->open); }; });
+  // Safe with any address, because every file has to match the checksum that is built into this program.
+  command->add_option("--mirror", arguments->mirror, "Download models from this copy of https://huggingface.co instead");
+  command->callback([arguments, &run] { run = [arguments] { return serve(arguments->model, arguments->port, arguments->open, arguments->mirror); }; });
 }
 
 }  // namespace homefire
