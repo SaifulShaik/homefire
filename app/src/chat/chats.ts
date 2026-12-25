@@ -1,6 +1,7 @@
 // All chats and what happens in them. The pages only show what is in here, and several answers can be on their
 // way at the same time, also in chats that nobody is looking at.
 import { type Answer, type Api, type ChatSummary, EngineError, type Message } from '../engine/api.ts';
+import { type Settings, usual } from '../settings/settings.ts';
 import { titleFrom } from './title.ts';
 
 export interface Conversation {
@@ -34,14 +35,16 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 export class Chats {
   private readonly api: Api;
+  private readonly settings: () => Settings;
   private readonly listeners = new Set<() => void>();
   private readonly answers = new Map<string, AbortController>();
   private readonly saves = new Map<string, Promise<void>>();
   private state: State = { list: null, unreadable: 0, conversations: {}, texts: {} };
   private changes = 0;  // to the list of chats
 
-  constructor(api: Api) {
+  constructor(api: Api, settings = () => usual) {
     this.api = api;
+    this.settings = settings;
   }
 
   read = () => this.state;
@@ -205,7 +208,11 @@ export class Chats {
     };
     this.change(id, { writing: answer, problem: null });
     try {
-      answer = await this.api.answer(messages, stopper.signal, show);
+      const { instructions, temperature, topP, topK, longest, seed } = this.settings();
+      // They aren't saved with the chat, so that changing them later counts for old chats too. A chat that has its
+      // own ones, because another program made it, keeps those.
+      const asked: Message[] = instructions.trim() && messages[0]?.role !== 'system' ? [{ role: 'system', content: instructions.trim() }, ...messages] : messages;
+      answer = await this.api.answer(asked, { temperature, top_p: topP, top_k: topK, max_tokens: longest, ...(seed !== null && { seed }) }, stopper.signal, show);
     } catch (error) {
       const stopped = stopper.signal.aborted;
       answer = { ...answer, finish_reason: stopped ? 'cancelled' : 'failed' };

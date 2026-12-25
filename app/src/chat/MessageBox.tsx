@@ -13,9 +13,10 @@ interface Props {
   isReady: boolean;    // the engine can answer
   isWriting: boolean;  // this chat is being answered
   notice: ReactNode;
+  hint: string | null;  // why nothing can be sent, if that will pass by itself
 }
 
-export function MessageBox({ field, text, onText, onSend, onStop, isReady, isWriting, notice }: Props) {
+export function MessageBox({ field, text, onText, onSend, onStop, isReady, isWriting, notice, hint }: Props) {
   const isSending = useRef(false);  // a second press of Enter must not send the question twice
   const [problem, setProblem] = useState<string | null>(null);
   const canSend = isReady && !isWriting && text.trim() !== '';
@@ -40,7 +41,7 @@ export function MessageBox({ field, text, onText, onSend, onStop, isReady, isWri
           ? <LampButton key="stop" onClick={(event) => { if (event.detail < 2) onStop(); }}><Icon name="stop" />Stop</LampButton>
           : <LampButton key="send" submit disabled={!canSend}>Send<Icon name="send" /></LampButton>}
       </div>
-      <p className="text-center text-[13.5px] text-on-planet">Everything stays on this computer. Answers can be wrong. Shift+Enter makes a new line.</p>
+      <p className="text-center text-[13.5px] text-on-planet">{hint ?? 'Everything stays on this computer. Answers can be wrong. Shift+Enter makes a new line.'}</p>
     </form>
   );
 }

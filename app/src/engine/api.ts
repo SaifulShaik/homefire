@@ -19,6 +19,15 @@ export interface Model {
   message?: string;
 }
 
+// How an answer should be written. docs/api.md explains each of them.
+export interface Options {
+  temperature: number;
+  top_p: number;
+  top_k: number;
+  max_tokens: number;
+  seed?: number;
+}
+
 export interface Question {
   role: 'user' | 'system';
   content: string;
@@ -66,7 +75,10 @@ export class Api {
   }
 
   health = () => this.read<Health>('GET', '/health');
-  models = async () => (await this.read<{ models: Model[] }>('GET', '/api/models')).models;
+  models = () => this.read<{ models: Model[]; computer_memory_bytes: number }>('GET', '/api/models');
+  downloadModel = (model: string) => this.read<Model>('POST', '/api/models/download', { model });
+  pauseDownload = async () => void (await this.send('DELETE', '/api/models/download'));
+  deleteModel = async (model: string) => void (await this.send('DELETE', `/api/models/${encodeURIComponent(model)}`));
   loadModel = (model: string) => this.read<Health>('POST', '/api/models/load', { model });
 
   chats = () => this.read<{ chats: ChatSummary[]; unreadable: string[] }>('GET', '/api/chats');
@@ -84,12 +96,13 @@ export class Api {
 
   // Asks the model for the next answer in a conversation. `onProgress` gets the answer so far, again and again.
   // The oldest messages are left out if everything together is too long for the model.
-  async answer(messages: Message[], signal: AbortSignal, onProgress: (answer: Answer) => void): Promise<Answer> {
+  async answer(messages: Message[], options: Options, signal: AbortSignal, onProgress: (answer: Answer) => void): Promise<Answer> {
     const request = {
       messages: messages.map(({ role, content }) => ({ role, content })),
       stream: true,
       stream_options: { include_usage: true },
       truncation: 'auto',
+      ...options,
     };
     const response = await this.send('POST', '/v1/chat/completions', request, { signal });
     let answer: Answer = { role: 'assistant', content: '' };

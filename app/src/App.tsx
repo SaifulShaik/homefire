@@ -1,16 +1,20 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { addressOf, useChatInAddress } from './address.ts';
+import { addressOf, addressOfPage, usePlace } from './address.ts';
 import { Conversation } from './chat/Conversation.tsx';
 import { MessageBox } from './chat/MessageBox.tsx';
 import { Welcome } from './chat/Welcome.tsx';
-import { type Engine, useEngine } from './engine/useEngine.ts';
+import { type Engine, shortName, useEngine } from './engine/useEngine.ts';
+import { useModels } from './engine/useModels.ts';
 import { type Activity, Header } from './Header.tsx';
+import { FirstModel, ModelsPage } from './models/ModelsPage.tsx';
 import { Horizon } from './sky/Horizon.tsx';
 import { Sky, type SkyHandle } from './sky/Sky.tsx';
+import { PlainLink } from './parts/buttons.tsx';
 import { useIsWide } from './parts/media.ts';
 import { recall, remember } from './parts/memory.ts';
 import { Notice } from './parts/Notice.tsx';
 import { useTheme } from './parts/theme.ts';
+import { SettingsPage } from './settings/SettingsPage.tsx';
 import { Sidebar } from './sidebar/Sidebar.tsx';
 import { api, chats } from './store.ts';
 
@@ -20,7 +24,7 @@ const Command = ({ children }: { children: string }) => <code className="font-mo
 function engineProblem(engine: Engine, hasUnsaved: boolean): ReactNode {
   switch (engine.status) {
     case 'gone': return <>The engine isn't running. Start it again with <Command>./build/homefire serve</Command>, and this page goes on by itself.{hasUnsaved && ' Keep it open until then, because the latest messages are only saved once the engine is back.'}</>;
-    case 'no_model': return <>There is no model on this computer yet. Download one in another terminal window: <Command>./build/homefire download SmolLM2-135M-Instruct</Command>. It is loaded as soon as it is there.</>;
+    case 'no_model': return 'There is no model on this computer yet, so nothing can be answered.';
     case 'failed': return engine.message;
     default: return null;
   }
@@ -32,7 +36,7 @@ export function App() {
   const { engine, checkEngine } = useEngine(api);
   const isRunning = engine.status !== 'connecting' && engine.status !== 'gone';
   const isWide = useIsWide();
-  const { theme, switchTheme } = useTheme();
+  const { theme, choice, choose } = useTheme();
   const [listIsClosed, setListIsClosed] = useState(() => recall('chats') === 'closed');  // in a wide window
   const [drawerIsOpen, setDrawerIsOpen] = useState(false);  // in a narrow one, where the list covers the chat
   const [near, setNear] = useState<string | null>(null);  // the chat under the mouse, in the list or in the sky
@@ -43,7 +47,7 @@ export function App() {
   const [room, aside, reading] = [useRef<HTMLDivElement>(null), useRef<HTMLElement>(null), useRef<HTMLDivElement>(null)];
 
   // A chat that isn't there, for example because it was deleted, leads to a new one.
-  const inAddress = useChatInAddress();
+  const { chat: inAddress, page } = usePlace();
   const chat = inAddress && (!list || list.some(({ id }) => id === inAddress)) ? inAddress : null;
   const conversation = chat ? conversations[chat] : undefined;
   const title = list?.find(({ id }) => id === chat)?.title;
@@ -51,8 +55,18 @@ export function App() {
     if (inAddress && !chat) location.replace(addressOf(null));
   }, [inAddress, chat]);
   useEffect(() => {
-    document.title = title ? `${title} · Homefire` : 'Homefire';
-  }, [title]);
+    const name = title ?? (page && { models: 'Models', settings: 'Settings' }[page]);
+    document.title = name ? `${name} · Homefire` : 'Homefire';
+  }, [title, page]);
+
+  // Where the pages about models and settings lead back to.
+  const [cameFrom, setCameFrom] = useState<string | null>(null);
+  useEffect(() => { if (!page) setCameFrom(chat); }, [page, chat]);
+  const { models, checkModels } = useModels(api, page === 'models' || engine.status === 'no_model');
+  const onModels = useCallback(() => {
+    checkModels();
+    checkEngine();
+  }, [checkModels, checkEngine]);
 
   // Whenever the engine is there again: get the chats, and save what couldn't be saved without it.
   useEffect(() => {
@@ -92,7 +106,7 @@ export function App() {
   useEffect(() => {
     setProblem(null);
     if (isWide) field.current?.focus();
-  }, [chat, isWide]);
+  }, [chat, page, isWide]);
 
   // Stop and Try again are gone after a click, and would take the focus with them.
   const isWriting = !!conversation?.writing;
@@ -126,34 +140,44 @@ export function App() {
   const othersWrite = Object.entries(conversations).some(([id, other]) => id !== chat && other.writing?.content);
   const activity: Activity = !writing ? null : writing.content ? 'writing' : othersWrite ? 'waiting' : 'reading';
   const hasUnsaved = Object.values(conversations).some(({ unsaved }) => unsaved !== null);
-  const notice = engineProblem(engine, hasUnsaved) ?? problem;
+  const isFirst = !chat && !page && engine.status === 'no_model';
+  const text = isFirst ? problem : engineProblem(engine, hasUnsaved) ?? problem;
+  const notice = text && <Notice action={(engine.status === 'no_model' || engine.status === 'failed') && !page && !isFirst && <PlainLink to={addressOfPage('models')}>Choose a model</PlainLink>}>{text}</Notice>;
+  const hint = isFirst ? 'You can write your question already. It waits here until the model is ready.' : engine.status === 'loading' ? `${shortName(engine.model!)} is loading. You can write your question already.` : null;
+  const back = addressOf(cameFrom);
   const warmth = Object.values(conversations).some(({ writing }) => writing) ? 'working' : draft.trim() ? 'typing' : 'calm';
   const pickIdea = (text: string) => {
     setDraft(text);
+    if (page) location.hash = addressOf(null);
     field.current?.focus();
   };
+  // Next to something to read, the sky moves to the side, or behind it if the window isn't wide enough.
+  const isReading = chat !== null || page !== null;
   return (
     <div className="relative isolate flex h-dvh overflow-hidden">
       <Sky ref={sky} state={state} open={chat} near={near} onNear={setNear} onIdea={pickIdea} theme={theme} room={room} quiet={[aside, reading]} />
       <Horizon warmth={warmth} />
-      <Sidebar ref={aside} state={state} open={chat} isShown={showsList} onNew={startNew} onPick={closeDrawer} onNear={setNear} onProblem={setProblem} />
+      <Sidebar ref={aside} state={state} open={chat} page={page} isShown={showsList} hasIdeas={!isFirst} onNew={startNew} onPick={closeDrawer} onNear={setNear} onProblem={setProblem} />
       {covered && <div onClick={closeDrawer} className="fixed inset-0 z-5 bg-shade" />}
       {/* The sky lies behind all of this. Clicks have to get through to it wherever there is nothing else. */}
       <div inert={covered} className="@container pointer-events-none relative flex min-w-0 flex-1 flex-col *:pointer-events-auto">
-        <div ref={room} className={`pointer-events-none! absolute top-16 bottom-52 ${chat ? 'right-0 bottom-28 left-0 @min-[60rem]:left-auto @min-[60rem]:w-[clamp(18rem,33cqw,34rem)]' : 'inset-x-3'}`} />
-        <Header engine={engine} activity={activity} showsList={showsList} onToggleList={toggleList} theme={theme} onSwitchTheme={switchTheme} />
+        <div ref={room} className={`pointer-events-none! absolute top-16 bottom-52 ${isReading ? 'right-0 bottom-28 left-0 @min-[60rem]:left-auto @min-[60rem]:w-[clamp(18rem,33cqw,34rem)]' : 'inset-x-3'}`} />
+        <Header engine={engine} activity={activity} isDownloading={models?.list.some(({ status }) => status === 'downloading') ?? false} showsList={showsList} onToggleList={toggleList} theme={theme} onSwitchTheme={() => choose(theme === 'dark' ? 'light' : 'dark')} />
         <div className="pointer-events-none! relative flex min-h-0 flex-1">
           <div className="relative flex min-w-0 flex-1 flex-col *:pointer-events-auto">
-            <div ref={reading} hidden={!chat} className="pointer-events-none! absolute inset-y-0 left-1/2 w-full max-w-180 -translate-x-1/2" />
-            {chat ? conversation && title !== undefined
+            <div ref={reading} hidden={!isReading && !isFirst} className="pointer-events-none! absolute inset-y-0 left-1/2 w-full max-w-180 -translate-x-1/2" />
+            {page === 'models' ? <ModelsPage models={models} engine={engine} onChange={onModels} back={back} notice={notice} />
+              : page === 'settings' ? <SettingsPage choice={choice} onChoose={choose} back={back} notice={notice} />
+              : isFirst ? <FirstModel models={models} engine={engine} onChange={onModels} />
+              : chat ? conversation && title !== undefined
               ? <Conversation key={chat} chat={chat} title={title} content={conversation} isReady={engine.status === 'ready'} isRunning={isRunning} />
               : <main className="flex-1" />
               : <Welcome />}
-            <MessageBox field={field} text={draft} onText={setDraft} onSend={send} onStop={() => chat && chats.stop(chat)} isReady={engine.status === 'ready'} isWriting={isWriting}
-              notice={notice && <Notice>{notice}</Notice>} />
+            {!page && <MessageBox field={field} text={draft} onText={setDraft} onSend={send} onStop={() => chat && chats.stop(chat)} isReady={engine.status === 'ready'} isWriting={isWriting}
+              notice={notice} hint={hint} />}
           </div>
           {/* Open sky next to an open chat, if the window is wide enough. */}
-          <div className={`shrink-0 transition-[width] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${chat ? 'w-0 @min-[60rem]:w-[clamp(18rem,33cqw,34rem)]' : 'w-0'}`} />
+          <div className={`shrink-0 transition-[width] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${isReading ? 'w-0 @min-[60rem]:w-[clamp(18rem,33cqw,34rem)]' : 'w-0'}`} />
         </div>
       </div>
     </div>

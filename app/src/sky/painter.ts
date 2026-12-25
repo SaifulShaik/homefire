@@ -491,15 +491,17 @@ export class SkyPainter {
 
   // Takes the sky away again where people read.
   private hush() {
-    const { context, height } = this, soft = 96;
+    const { context, height } = this, soft = 150;
     context.globalCompositeOperation = 'destination-out';
     context.globalAlpha = 1;
     for (const { x, width } of this.quiet) {
       const left = x - soft, right = x + width + soft, fade = context.createLinearGradient(left, 0, right, 0), edge = soft / (right - left);
-      fade.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      fade.addColorStop(edge, 'rgba(0, 0, 0, 0.94)');
-      fade.addColorStop(1 - edge, 'rgba(0, 0, 0, 0.94)');
-      fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      // It begins and ends slowly, because the eye sees a line wherever an even fade suddenly starts.
+      for (let step = 0; step <= 8; step++) {
+        const share = step / 8, color = `rgba(0, 0, 0, ${0.94 * share * share * (3 - 2 * share)})`;
+        fade.addColorStop(edge * share, color);
+        fade.addColorStop(1 - edge * share, color);
+      }
       context.fillStyle = fade;
       context.fillRect(left, 0, right - left, height);
     }

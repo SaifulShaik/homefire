@@ -1,5 +1,6 @@
 import { memo, useState } from 'react';
 import type { Answer, Question } from '../engine/api.ts';
+import { addressOfPage } from '../address.ts';
 import { chats } from '../store.ts';
 import { CopyButton, LampButton, PlainButton, QuietButton } from '../parts/buttons.tsx';
 import { Icon } from '../parts/icons.tsx';
@@ -103,7 +104,7 @@ function Numbers({ answer }: { answer: Answer }) {
       {tokens !== undefined && <span><b className={number}>{tokens}</b> {tokens === 1 ? 'token' : 'tokens'}</span>}
       {speed ? <span><b className={number}>{speed.toFixed(1)}</b> per second</span> : null}
       {start !== undefined && <span><b className={number}>{start.toFixed(2)} s</b> to the first word</span>}
-      {reason === 'length' && <p className="basis-full">The answer was cut off, because it reached its longest length.</p>}
+      {reason === 'length' && <p className="basis-full">The answer was cut off, because it reached its longest length. <a href={addressOfPage('settings')} className="underline underline-offset-3 hover:text-ink">Change that</a></p>}
       {dropped ? <p className="basis-full">This chat is too long for the model. It answered without the first {dropped === 1 ? 'message' : `${dropped} messages`}.</p> : null}
     </div>
   );

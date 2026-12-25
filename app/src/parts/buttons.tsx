@@ -23,12 +23,14 @@ export function LampButton({ onClick, children, submit = false, disabled = false
   return <button type={submit ? 'submit' : 'button'} onClick={onClick} disabled={disabled} className={lamp}>{children}</button>;
 }
 
-export function PlainButton({ onClick, children }: ButtonProps) {
-  return (
-    <button type="button" onClick={onClick} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-4 font-semibold inset-ring-[1.5px] inset-ring-line hover:inset-ring-ember">
-      {children}
-    </button>
-  );
+const plain = 'flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl px-4 font-semibold inset-ring-[1.5px] inset-ring-line enabled:hover:inset-ring-ember disabled:text-soft disabled:inset-ring-line/50 [a&]:hover:inset-ring-ember';
+
+export function PlainButton({ onClick, children, label, isMain = false, disabled = false }: ButtonProps & { isMain?: boolean; disabled?: boolean }) {
+  return <button type="button" onClick={onClick} aria-label={label} disabled={disabled} className={isMain ? lamp : plain}>{children}</button>;
+}
+
+export function PlainLink({ to, children }: { to: string; children: ReactNode }) {
+  return <a href={to} className={plain}>{children}</a>;
 }
 
 export function CopyButton({ text, label }: { text: string; label?: string }) {

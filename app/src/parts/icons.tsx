@@ -13,6 +13,12 @@ const shapes = {
   delete: <path d="M3.5 5.5h13M8 5.5V3.5h4v2M5.5 5.5l.7 11h7.6l.7-11M8.5 8.5v5M11.5 8.5v5" />,
   sun: <><circle cx="10" cy="10" r="3.4" /><path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1" /></>,
   moon: <path d="M16.2 11.7A6.7 6.7 0 0 1 8.3 3.8a6.7 6.7 0 1 0 7.9 7.9Z" />,
+  back: <path d="M16 10H4M9 5l-5 5 5 5" />,
+  models: <><circle cx="10" cy="10" r="4" /><path d="M13.6 8.2c2.5-.5 4.2-.4 4.4.3.3 1.1-3 3-7.4 4.2S2.3 13.9 2 12.8c-.2-.7 1.2-1.8 3.7-2.9" /></>,
+  settings: <><path d="M3 6h7.5M15 6h2M3 14h2M9.5 14H17" /><circle cx="12.7" cy="6" r="2.2" /><circle cx="7.2" cy="14" r="2.2" /></>,
+  download: <path d="M10 3v9M6 8.5l4 4 4-4M4 16.5h12" />,
+  pause: <path d="M7 5v10M13 5v10" strokeWidth="2.4" />,
+  system: <><rect x="2.5" y="4" width="15" height="10" rx="1.5" /><path d="M7 17h6" /></>,
   down: <path d="M10 4v12M5 11l5 5 5-5" />,
 } satisfies Record<string, ReactNode>;
 

@@ -12,3 +12,4 @@ function mediaHook(query: string): () => boolean {
 
 export const useIsCalm = mediaHook('(prefers-reduced-motion: reduce)');
 export const useIsWide = mediaHook('(min-width: 48rem)');  // the same limit as `md:` in the styles
+export const useSystemIsLight = mediaHook('(prefers-color-scheme: light)');

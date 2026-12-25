@@ -9,7 +9,7 @@ export const shortName = (model: string) => model.replace(/-Instruct$/, '').repl
 
 // The model that was used last, or else the largest one that this computer can run.
 async function modelToLoad(api: Api): Promise<string | undefined> {
-  const usable = (await api.models()).filter((model) => model.status === 'installed' && model.fits).map((model) => model.name);
+  const usable = (await api.models()).models.filter((model) => model.status === 'installed' && model.fits).map((model) => model.name);
   const last = recall('model');
   return last && usable.includes(last) ? last : usable.at(-1);
 }
