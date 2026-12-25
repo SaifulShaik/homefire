@@ -13,7 +13,7 @@ Homefire will be a private AI chat app that runs entirely on your own computer: 
    brew install cmake ninja
    ```
 
-2. Build the engine and run it. The first time, this also downloads the small libraries it uses: nlohmann/json and CLI11, plus GoogleTest and cpp-httplib for the tests.
+2. Build the engine and run it. The first time, this also downloads the small libraries it uses: nlohmann/json, cpp-httplib and CLI11, plus GoogleTest for the tests.
 
    ```bash
    cmake -S engine -B build -G Ninja
@@ -59,7 +59,7 @@ The capital of France is Paris. It is a city known for its historical landmarks,
 
 This is the smallest model, so expect wrong and odd answers. `./build/homefire chat --help` lists the settings, such as the temperature and the longest answer.
 
-The engine keeps every weight as a 32-bit number for now. The 1.7B model would need about 7 GB of free memory for that, so it has to wait until the engine can use smaller numbers.
+The engine keeps every weight as a 32-bit number for now. That way the 1.7B model takes up 6.4 GB of memory, which is too much for a computer with 8 GB, so Homefire refuses to load it there. This will change once the engine can use smaller numbers.
 
 ## Let other programs use it
 
@@ -75,7 +75,7 @@ curl -N http://127.0.0.1:4663/v1/chat/completions -H "Content-Type: application/
 
 The answer arrives in small pieces while it is being written. If you stop `curl` with Ctrl-C, the engine stops working on it too.
 
-The format is the one that OpenAI uses, so many existing tools work with it. [The API](docs/api.md) lists everything. Only programs on this computer can reach the server, and it refuses requests that come from a website.
+The format is the one that OpenAI uses, so many existing tools work with it. The same address can also download, load and delete models, keep saved chats, and show what the engine is doing. [The API](docs/api.md) lists everything. Only programs on this computer can reach the server, and it refuses requests that come from a website.
 
 ## See how a model reads text
 

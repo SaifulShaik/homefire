@@ -68,6 +68,14 @@ The server only listens on 127.0.0.1, an address that other computers can't reac
 
 The line and the engine thread are in [`sched/engine.cpp`](../engine/src/sched/engine.cpp), and everything about web requests is in [`server/`](../engine/src/server).
 
+The server also does three things that don't need the engine thread:
+
+- **Saved chats.** Every chat is a file that only you can read. To save one, the server writes a temporary file, waits until it has really reached the disk, and then gives it the right name. That last part happens in a single step, so after a crash there is either the old chat or the new one. Killing the program 30 times in the middle of saving damaged none.
+- **Downloads.** They run on a thread of their own, one at a time, and go on when the app is closed as long as the server runs.
+- **Numbers.** The engine writes down what every step did and how long it took, and remembers the latest 10,000. The dashboard's numbers are worked out from these when somebody asks, so they cost the engine almost nothing.
+
+Before a model is loaded, its size is compared with the computer's memory. A quarter has to stay free, because a computer without free memory comes to a standstill.
+
 ## Engine folders
 
 `engine/include/` holds the headers and `engine/src/` holds the code behind them, in matching folders.
