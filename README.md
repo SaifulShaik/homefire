@@ -59,6 +59,8 @@ All three come from Hugging Face under the Apache 2.0 license. Their files are n
 
 This starts the engine and opens the app in your browser, at `http://127.0.0.1:4663`. It loads the model you used last, or the largest one that fits into your memory. Press Ctrl-C in the terminal to stop it.
 
+Every chat is a constellation, and every message in it is a star. Chats about the same subject are linked. On the start page you can drag and zoom this sky, and click a constellation to open its chat. The list on the left leads to the same chats. The app starts at night, and the sun at the top right switches to day.
+
 Your chats are saved on this computer, in `~/Library/Application Support/Homefire/chats`, and nowhere else. If a chat gets too long for the model, the app leaves out the oldest messages and tells you.
 
 Before the first word appears, the model has to read the whole chat. For now that takes about one second for every 125 tokens on a MacBook with an M2 chip.

@@ -85,9 +85,15 @@ The app is a web page that the server sends, so it comes from the same address a
 - **Answers as text.** A model can write anything, also HTML that tries to run a program in the page. So [`markdown.ts`](../app/src/chat/markdown.ts) turns an answer into plain data such as "a heading with this text", and the page draws that. Nothing a model writes ever becomes HTML. Links only work if they lead to a website or an email address, and pictures become links, because loading one would tell its website that you are reading this. As a second lock, the server tells the browser to run only the app's own files.
 - **Long chats.** The app lets the engine leave out the oldest messages, and draws a line where the model's view of the chat begins.
 
-The look is called "Lights on": the list of chats is a red wooden house, and the open chat is the window with its light on. It flickers, and the chimney smokes, while the engine works.
+The look is called "One sky". Every message is a star and every chat a constellation. Chats about the same subject are linked, and the prompt box stands on a planet's horizon, which glows while the engine works. Nothing in the sky is made up: each star, link and light stands for something in the chats.
 
-The app's tests use it like a person would: they start the real engine with a tiny model, open the page in the Chrome on this computer, and type, click and press keys. A small server in between can slow the engine down or cut an answer off, to see what the app does then. They also measure the contrast of every text, by day and by night, in a wide and a narrow window.
+- [`world.ts`](../app/src/sky/world.ts) decides what the sky looks like: the shape of each constellation, which chats share a subject, and where everything goes. The links come from comparing the words of the chats in the page itself, without asking the model, so they can miss something or link too much.
+- [`painter.ts`](../app/src/sky/painter.ts) draws it on a canvas. It draws often only while something flies, and rarely otherwise, so that the computer's time goes to the engine.
+- [`Sky.tsx`](../app/src/sky/Sky.tsx) puts the names on top as ordinary links and handles dragging and zooming. The list of chats leads to the same places, so nobody needs the sky to get around.
+
+For people who have asked their computer for less motion, the sky stands still.
+
+The app's tests use it like a person would: they start the real engine with a tiny model, open the page in the Chrome on this computer, and type, click and press keys. A small server in between can slow the engine down or cut an answer off, to see what the app does then. They also measure the contrast of every text, by day and by night, in a wide and a narrow window. For that they take a picture of the page without its letters and compare each text with what is really behind it, stars included.
 
 ## Engine folders
 
