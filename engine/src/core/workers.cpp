@@ -85,8 +85,9 @@ void Workers::wait_for_work() {
 
 std::size_t usual_worker_count() {
 #ifdef __APPLE__
-  // Only the fast cores. With the slow ones too, an Apple M2 reads a question about a fifth faster, but writes the
-  // answer 15% slower, because the fast ones have to wait for them. And the browser needs a core as well.
+  // Only the fast cores. With the slow ones too, questions are read faster, but answers are written more slowly,
+  // because the fast ones have to wait at the end of every piece of work (docs/results.md has the numbers).
+  // And the browser needs a core as well.
   int fast_cores = 0;
   std::size_t size = sizeof(fast_cores);
   if (sysctlbyname("hw.perflevel0.physicalcpu", &fast_cores, &size, nullptr, 0) == 0 && fast_cores > 0) {
