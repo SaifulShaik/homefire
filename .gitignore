@@ -1,0 +1,21 @@
+# Model weights are large and have their own home on Hugging Face
+/models/
+*.safetensors
+*.gguf
+
+# Secrets
+.env
+
+# Built or downloaded by tools
+.venv/
+build/
+node_modules/
+dist/
+target/
+__pycache__/
+
+# Local working notes and editor files
+CLAUDE.md
+PROGRESS.md
+.claude/
+.DS_Store
