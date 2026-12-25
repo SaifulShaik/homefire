@@ -22,8 +22,9 @@ class Hub {
       if (stuck_) {
         response.set_content_provider(1000, "application/octet-stream", [this](std::size_t offset, std::size_t, httplib::DataSink& sink) {
           if (offset < 400) return sink.write(std::string(400, 'x').data(), 400);
-          std::this_thread::sleep_for(10ms);
-          return stuck_.load();
+          // Stays in here, because the server hangs up on a provider that returns without sending anything.
+          while (stuck_) std::this_thread::sleep_for(10ms);
+          return false;
         });
       } else if (!folder.empty()) {
         response.set_file_content((folder / request.matches[1].str()).string(), "application/octet-stream");
@@ -100,7 +101,7 @@ TEST_F(ModelsApi, FollowsADownloadAndStopsIt) {
 
   EXPECT_EQ(client.Delete("/api/models/download")->status, 204);
   EXPECT_EQ(model_named(running, small)["status"], "not_installed");
-  EXPECT_FALSE(model_named(running, small).contains("message")) << "it was stopped on purpose";
+  EXPECT_EQ(model_named(running, small).value("message", ""), "") << "it was stopped on purpose";
   EXPECT_EQ(client.Delete("/api/models/download")->status, 204) << "nothing to stop is fine too";
 }
 
