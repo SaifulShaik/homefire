@@ -3,6 +3,7 @@
 #include "core/queue.h"
 #include "model/loaded_model.h"
 #include "sched/generation.h"
+#include "sched/step_log.h"
 #include "tokenizer/chat.h"
 
 #include <atomic>
@@ -72,6 +73,9 @@ class Engine {
   // An answer that is being written is finished first.
   void load(std::string name, std::filesystem::path folder);
 
+  // Lets go of the model in use and frees its memory, in the same way.
+  void unload();
+
   // Returns right away. The answer is written as soon as the ones before it are done, and it fails if the
   // model in use is another one by then. Returns null if too many are waiting already.
   std::shared_ptr<Answer> ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options);
@@ -85,18 +89,25 @@ class Engine {
 
   EngineStatus status() const;
 
+  // What the engine did lately.
+  const StepLog& steps() const { return steps_; }
+
  private:
+  using Clock = std::chrono::steady_clock;
+
   struct Question {
     std::string model;
     std::vector<ChatMessage> messages;
     GenerationOptions options;
     std::shared_ptr<Answer> answer;
+    Clock::time_point asked = Clock::now();
   };
   struct NextModel {
-    std::string name;
+    std::string name;  // empty for none
     std::filesystem::path folder;
   };
 
+  void change_model(EngineStatus::State state, NextModel next);
   void run();
   std::string try_to_load(const std::filesystem::path& folder);
   void try_to_write(Question& question);
@@ -109,6 +120,7 @@ class Engine {
   std::optional<NextModel> next_model_;
   EngineStatus status_;
 
+  StepLog steps_;
   std::atomic<bool> stopping_ = false;
   std::unique_ptr<LoadedModel> loaded_;  // only for the engine thread
   std::thread thread_;                   // last, because it uses everything above

@@ -6,6 +6,7 @@
 #include "sampling/sampler.h"
 #include "tokenizer/text_stream.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <span>
@@ -54,6 +55,7 @@ class Generation {
 
   FinishReason finish_reason() const { return finish_reason_; }
   std::span<const TokenId> tokens() const { return answer_; }
+  std::size_t tokens_read() const { return std::min(cache_.length(), prompt_.size()); }  // of the prompt
   GenerationStatistics statistics() const;
 
  private:

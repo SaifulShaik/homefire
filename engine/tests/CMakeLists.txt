@@ -32,6 +32,7 @@ add_executable(homefire_tests
   sampler_test.cpp
   server_test.cpp
   sha256_test.cpp
+  step_log_test.cpp
   tensor_test.cpp
   text_stream_test.cpp
   tokenizer_test.cpp

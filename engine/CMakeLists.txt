@@ -76,6 +76,7 @@ add_library(homefire_engine STATIC
   src/sampling/sampler.cpp
   src/sched/engine.cpp
   src/sched/generation.cpp
+  src/sched/step_log.cpp
   src/server/chat_request.cpp
   src/server/server.cpp
   src/tokenizer/character_ranges.cpp

@@ -23,9 +23,19 @@ EngineStatus Engine::status() const {
 }
 
 void Engine::load(std::string name, std::filesystem::path folder) {
+  change_model(EngineStatus::State::loading, {std::move(name), std::move(folder)});
+}
+
+void Engine::unload() { change_model(EngineStatus::State::no_model, {}); }
+
+void Engine::change_model(EngineStatus::State state, NextModel next) {
   {
+    // The status changes right away, so that nobody asks the old model any more.
     const std::lock_guard lock(mutex_);
-    next_model_ = {std::move(name), std::move(folder)};
+    status_.state = state;
+    status_.model = next.name;
+    status_.problem.clear();
+    next_model_ = std::move(next);
   }
   work_arrived_.notify_one();
 }
@@ -73,14 +83,15 @@ void Engine::run() {
     // The lock is only held between two pieces of work, so nobody ever has to wait for the model.
     if (next_model_) {
       const NextModel next = *std::exchange(next_model_, std::nullopt);
-      status_.state = EngineStatus::State::loading;
-      status_.model = next.name;
-      status_.problem.clear();
       lock.unlock();
-      const std::string problem = try_to_load(next.folder);
+      loaded_.reset();  // first, because there may not be enough memory for two
+      const std::string problem = next.name.empty() ? "" : try_to_load(next.folder);
       lock.lock();
-      status_.state = problem.empty() ? EngineStatus::State::ready : EngineStatus::State::failed;
-      status_.problem = problem;
+      // Somebody may have picked yet another model in the meantime. Then the status is about that one.
+      if (!next_model_ && !next.name.empty()) {
+        status_.state = problem.empty() ? EngineStatus::State::ready : EngineStatus::State::failed;
+        status_.problem = problem;
+      }
     } else {
       Question question = std::move(waiting_.front());
       waiting_.pop_front();
@@ -101,7 +112,6 @@ void Engine::run() {
 // Returns what went wrong, or nothing if the model is ready.
 std::string Engine::try_to_load(const std::filesystem::path& folder) {
   try {
-    loaded_.reset();  // first, because there may not be enough memory for two
     loaded_ = std::make_unique<LoadedModel>(folder);
     return "";
   } catch (const Error& error) {
@@ -142,16 +152,36 @@ void Engine::write(Question& question) {
     return;
   }
   updates.push({Update::Kind::started});
+  const auto seconds = [](Clock::duration time) { return std::chrono::duration<double>(time).count(); };
+  const double waited = seconds(Clock::now() - question.asked);
   while (generation->finish_reason() == FinishReason::none) {
     if (question.answer->cancelled_) return;
     if (stopping_) {
       updates.push({Update::Kind::failed, "Homefire is shutting down."});
       return;
     }
+    Step step;
+    const std::size_t read_before = generation->tokens_read();
+    const std::size_t written_before = generation->tokens().size();
+    step.start = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    const auto start = Clock::now();
     std::string text = generation->step();
+    step.seconds = seconds(Clock::now() - start);
     if (!text.empty()) updates.push({Update::Kind::text, std::move(text)});
+
+    step.read = generation->tokens_read() - read_before;
+    step.written = generation->tokens().size() - written_before;
+    if (written_before == 0 && step.written > 0) {
+      step.first_token_seconds = waited + generation->statistics().seconds_to_first_token;
+    }
+    const EngineStatus now = status();
+    step.running = now.running;
+    step.waiting = now.waiting;
+    steps_.add(step);
   }
-  updates.push({Update::Kind::finished, "", generation->finish_reason(), generation->statistics()});
+  GenerationStatistics statistics = generation->statistics();
+  if (statistics.answer_tokens > 0) statistics.seconds_to_first_token += waited;
+  updates.push({Update::Kind::finished, "", generation->finish_reason(), statistics});
 }
 
 }  // namespace homefire
