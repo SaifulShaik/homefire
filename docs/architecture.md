@@ -8,7 +8,7 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far the engine can download a model, read it, turn text into tokens and run the whole model on them. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
+So far the engine can download a model, read it and answer a question in the terminal. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
 
 ## From Hugging Face to memory
 
@@ -40,6 +40,19 @@ A layer reads the rows and adds what it finds to them, in two steps:
 2. **Feed-forward** then works on each token by itself. It blows the row up to a longer one, lets a gate decide how much of each number gets through, and shrinks it again.
 
 Before each step, a copy of the rows is scaled to a common size (RMSNorm). The math is in [`cpu/`](../engine/src/cpu), and the order of the steps is in [`model/forward.cpp`](../engine/src/model/forward.cpp). An observer can look at the result of every step, which is how the tests find the exact place where something goes wrong.
+
+## Writing an answer
+
+One run of the model only gives scores for the next token. An answer takes many runs:
+
+1. **Reading.** The question goes through the model in parts of 32 tokens. The keys and values of every token are kept in a cache, so each new token only needs its own work, not another run of the whole text. The result is the same down to the last bit.
+2. **Picking.** The scores become chances, and one token is picked at random. A low temperature favours the likely ones, and top-k and top-p leave the unlikely ones out. At temperature 0 the likeliest token always wins. The same seed gives the same answer.
+3. **Showing.** Each token turns into text right away. A token can hold only a part of a character, such as a quarter of an emoji, so its bytes are held back until the character is complete. Text that could be the start of a stop string is held back too.
+4. **Ending.** The answer ends when the model says so with a special token, at a stop string, at the limit that was set, or when the text is as long as the model can handle.
+
+[`Generation`](../engine/src/sched/generation.cpp) does this in small steps, so it can be stopped after any of them.
+
+The tests compare the first 50 tokens at temperature 0 with those of the `transformers` library. They are the same for all nine prompts, with the cache and without it.
 
 ## Engine folders
 

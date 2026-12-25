@@ -12,6 +12,13 @@ add_test(NAME says_how_to_get_a_missing_model COMMAND homefire tokens --model Sm
 set_tests_properties(says_how_to_get_a_missing_model PROPERTIES
   ENVIRONMENT "HOME=/no/such/home;XDG_DATA_HOME=" PASS_REGULAR_EXPRESSION "homefire download SmolLM2-135M-Instruct")
 
+add_test(NAME answers_a_question COMMAND homefire chat --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied
+  --max-tokens 5 --seed 1 "is 42")
+set_tests_properties(answers_a_question PROPERTIES PASS_REGULAR_EXPRESSION "cut off at its limit.*\n5 tokens at .*--seed 1 gives")
+add_test(NAME explains_a_wrong_option COMMAND homefire chat --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied
+  --temperature 5 "is 42")
+set_tests_properties(explains_a_wrong_option PROPERTIES PASS_REGULAR_EXPRESSION "homefire: The temperature must be between 0 and 2")
+
 add_executable(homefire_tests
   config_test.cpp
   download_test.cpp

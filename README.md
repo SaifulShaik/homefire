@@ -2,7 +2,7 @@
 
 Homefire will be a private AI chat app that runs entirely on your own computer: open it, pick a model and start chatting. The engine that runs the model is being written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** It can download a model and run it on a text, which gives a score for every word that could come next. It can't chat yet.
+**Status: early.** It can download a model and answer a question in the terminal. The app with its chat window comes later.
 
 ## Build it on a Mac
 
@@ -42,6 +42,24 @@ The model goes into `~/Library/Application Support/Homefire/models`. You can sto
 | [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | Real chatting |
 
 All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository.
+
+## Ask a question
+
+```bash
+./build/homefire chat --model SmolLM2-135M-Instruct "What is the capital of France?"
+```
+
+The answer appears word by word. This is one of them, on a MacBook with an M2 chip:
+
+```text
+The capital of France is Paris. It is a city known for its historical landmarks, culture, and cultural institutions. Paris is a major global city, and it is the political, economic, and cultural center of France.
+
+44 tokens at 86.0 per second, the first one after 0.30 s. The prompt has 37 tokens. --seed 7 gives this answer again.
+```
+
+This is the smallest model, so expect wrong and odd answers. `./build/homefire chat --help` lists the settings, such as the temperature and the longest answer.
+
+The engine keeps every weight as a 32-bit number for now. The 1.7B model would need about 7 GB of free memory for that, so it has to wait until the engine can use smaller numbers.
 
 ## See how a model reads text
 

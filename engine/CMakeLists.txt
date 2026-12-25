@@ -84,6 +84,7 @@ set_source_files_properties(src/core/version.cpp PROPERTIES
   COMPILE_DEFINITIONS "HOMEFIRE_VERSION=\"${PROJECT_VERSION}\"")
 
 add_executable(homefire
+  src/cli/chat_command.cpp
   src/cli/download_command.cpp
   src/cli/main.cpp
   src/cli/tokens_command.cpp)

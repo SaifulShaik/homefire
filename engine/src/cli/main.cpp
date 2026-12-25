@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
 
   std::function<int()> run;
   homefire::add_download_command(app, run);
+  homefire::add_chat_command(app, run);
   homefire::add_tokens_command(app, run);
 
   if (argc == 1) {
