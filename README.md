@@ -2,7 +2,7 @@
 
 Homefire will be a private AI chat app that runs entirely on your own computer: open it, pick a model and start chatting. The engine that runs the model is being written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** It can download a model, check every file and read the weights. It can't chat yet.
+**Status: early.** It can download a model, read its weights and turn text into the numbers the model works with. It can't chat yet.
 
 ## Build it on a Mac
 
@@ -42,6 +42,28 @@ The model goes into `~/Library/Application Support/Homefire/models`. You can sto
 | [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | Real chatting |
 
 All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository.
+
+## See how a model reads text
+
+A model doesn't see letters or words. It sees tokens, which are numbers that stand for common pieces of text.
+
+```bash
+./build/homefire tokens --model SmolLM2-135M-Instruct "Hello there! It's 2026"
+```
+
+```text
+  19556  "Hello"
+    665  " there"
+     17  "!"
+    657  " It"
+    506  "'s"
+    216  " "
+     34  "2"
+     32  "0"
+     34  "2"
+     38  "6"
+10 tokens
+```
 
 ## More
 

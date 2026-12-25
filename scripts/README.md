@@ -26,7 +26,7 @@ This writes about 125 MB to `models/SmolLM2-135M-Instruct/reference/`. To confir
 
 ## The tiny models
 
-`engine/tests/data/` holds two tiny models with random weights, together with their answers, so most tests run without any download. They only produce nonsense, but the math is the same.
+`engine/tests/data/` holds two tiny models with random weights, together with their answers, so most tests run without any download. They only produce nonsense, but the math is the same. Both share a small tokenizer that follows the same rules as the real one.
 
 | Model | Key/value heads | Output layer |
 |---|---|---|
@@ -41,7 +41,17 @@ They only need remaking when a script changes:
 .venv/bin/python scripts/make_reference.py engine/tests/data/tiny-full-untied
 ```
 
+## The character tables
+
+`engine/src/tokenizer/character_ranges.cpp` lists which characters are letters, digits and spaces. It is made by a script too, and only needs remaking after a change of library version:
+
+```bash
+.venv/bin/python scripts/make_character_ranges.py
+```
+
 ## What gets saved
+
+`tokenizer.json` holds texts and chats with their tokens: hand-picked ones that are easy to get wrong, and random ones. The tokens come from the `tokenizers` library, which follows the model's `tokenizer.json` exactly. The `transformers` library doesn't. Version 5.27.1 loads this tokenizer without its rule for digits, which gives other tokens when several spaces or line breaks come before a number.
 
 `manifest.json` holds the prompts and their token IDs, a checksum for every array, the name, shape and checksum of every weight, and the library versions used. Each prompt also has a safetensors file with these arrays, listed here in the order the model computes them:
 
