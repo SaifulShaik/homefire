@@ -1,6 +1,7 @@
 // Checks that the known-correct answers can be read from C++ and agree with each other. Later tests
 // compare the engine with these files, so a file that is misread has to be caught here first.
 
+#include "support/models.h"
 #include "support/reference.h"
 
 #include <gtest/gtest.h>
@@ -14,26 +15,15 @@ namespace {
 
 using Shape = std::vector<std::int64_t>;
 
-struct ModelFolder {
-  std::filesystem::path path;
-  bool downloaded;  // true for a real model, which isn't part of the repository
-};
-
-// GoogleTest uses this to name each test after its model.
-void PrintTo(const ModelFolder& model, std::ostream* out) { *out << model.path.filename().string(); }
-
-class ReferenceAnswers : public ::testing::TestWithParam<ModelFolder> {
+class ReferenceAnswers : public ModelTest {
  protected:
   void SetUp() override {
-    const auto& [folder, downloaded] = GetParam();
-    const auto answers = folder / "reference";
-    if (downloaded && !std::filesystem::exists(answers)) {
-      GTEST_SKIP() << "No answers in " << answers << ". scripts/README.md says how to make them.";
-    }
-    config_ = read_json(folder / "config.json");
-    prompts_ = read_json(answers / "manifest.json")["prompts"];
+    ModelTest::SetUp();
+    if (IsSkipped()) return;
+    config_ = read_json(folder() / "config.json");
+    prompts_ = read_json(answers() / "manifest.json")["prompts"];
     for (const auto& [name, prompt] : prompts_.items()) {
-      arrays_[name] = read_arrays(answers / (name + ".safetensors"));
+      arrays_[name] = read_arrays(answers() / (name + ".safetensors"));
     }
     ASSERT_FALSE(arrays_.empty());
   }
@@ -150,11 +140,8 @@ TEST_P(ReferenceAnswers, UseTheConfigsRotaryPositions) {
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(Tiny, ReferenceAnswers,
-                         ::testing::Values(ModelFolder{HOMEFIRE_TEST_DATA "/tiny-grouped-tied", false},
-                                           ModelFolder{HOMEFIRE_TEST_DATA "/tiny-full-untied", false}));
-INSTANTIATE_TEST_SUITE_P(NeedsDownload, ReferenceAnswers,
-                         ::testing::Values(ModelFolder{HOMEFIRE_MODELS "/SmolLM2-135M-Instruct", true}));
+INSTANTIATE_TEST_SUITE_P(Tiny, ReferenceAnswers, tiny_models);
+INSTANTIATE_TEST_SUITE_P(NeedsDownload, ReferenceAnswers, downloaded_models);
 
 }  // namespace
 }  // namespace homefire::test

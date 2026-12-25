@@ -5,7 +5,11 @@ add_test(NAME refuses_unknown_option COMMAND homefire --nonsense)
 set_tests_properties(refuses_unknown_option PROPERTIES WILL_FAIL TRUE)
 
 add_executable(homefire_tests
+  config_test.cpp
+  model_files_test.cpp
   reference_test.cpp
+  safetensors_test.cpp
+  tensor_test.cpp
   support/reference.cpp)
 target_include_directories(homefire_tests PRIVATE .)
 target_link_libraries(homefire_tests PRIVATE homefire_engine nlohmann_json::nlohmann_json GTest::gtest_main)

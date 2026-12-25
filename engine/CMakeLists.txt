@@ -36,8 +36,15 @@ else()
 endif()
 
 # Everything except main() lives in a library, so tests link the same code the program runs.
-add_library(homefire_engine STATIC src/core/version.cpp)
+add_library(homefire_engine STATIC
+  src/core/config.cpp
+  src/core/tensor.cpp
+  src/core/version.cpp
+  src/loader/mapped_file.cpp
+  src/loader/model_files.cpp
+  src/loader/safetensors.cpp)
 target_include_directories(homefire_engine PUBLIC include)
+target_link_libraries(homefire_engine PRIVATE nlohmann_json::nlohmann_json)
 
 # Set on this one file so that a new version number doesn't rebuild the whole engine.
 set_source_files_properties(src/core/version.cpp PROPERTIES
