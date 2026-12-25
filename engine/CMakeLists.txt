@@ -55,6 +55,8 @@ endif()
 # Everything except main() lives in a library, so tests link the same code the program runs.
 add_library(homefire_engine STATIC
   src/core/config.cpp
+  src/core/files.cpp
+  src/core/memory.cpp
   src/core/paths.cpp
   src/core/sha256.cpp
   src/core/tensor.cpp

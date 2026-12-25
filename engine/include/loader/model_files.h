@@ -4,6 +4,7 @@
 #include "core/tensor.h"
 #include "loader/safetensors.h"
 
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -33,6 +34,9 @@ struct ModelFiles {
       : config(read_config(folder / "config.json")),
         file(folder / "model.safetensors"),
         weights(find_weights(config, file.tensors())) {}
+
+  // What the weights take up as the 32-bit numbers that the engine works with, in bytes.
+  std::uint64_t memory() const;
 
   ModelConfig config;
   SafetensorsFile file;

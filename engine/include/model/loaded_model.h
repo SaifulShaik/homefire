@@ -9,8 +9,8 @@ namespace homefire {
 
 // A model together with its tokenizer: everything it takes to answer a question.
 struct LoadedModel {
-  // Throws Error if a file in the model's folder is missing or damaged, or if it isn't a chat model that
-  // Homefire can run.
+  // Throws Error if a file in the model's folder is missing or damaged, if it isn't a chat model that
+  // Homefire can run, or if it is too large for this computer.
   explicit LoadedModel(const std::filesystem::path& folder);
 
   Tokenizer tokenizer;

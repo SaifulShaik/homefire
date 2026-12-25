@@ -41,4 +41,10 @@ ModelWeights find_weights(const ModelConfig& config, const std::map<std::string,
   return weights;
 }
 
+std::uint64_t ModelFiles::memory() const {
+  std::uint64_t size = 0;
+  for (const auto& [name, tensor] : file.tensors()) size += sizeof(float) * static_cast<std::uint64_t>(tensor.count());
+  return size;
+}
+
 }  // namespace homefire
