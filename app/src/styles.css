@@ -1,0 +1,90 @@
+@import 'tailwindcss';
+
+/* The look is called "Lights on": the chats live in a red wooden house, and the open one has its light on.
+   Every color has two values, one for day and one for night. The browser picks by `color-scheme` below. */
+@theme {
+  --color-*: initial;
+  --color-sky: light-dark(#cfe4ef, #122c40);
+  --color-horizon: light-dark(#edf6fa, #234d63);
+  --color-star: light-dark(transparent, #dcecf5);
+  --color-ink: light-dark(#10293a, #eef5f8);
+  --color-soft: light-dark(#37556a, #b7ccd8);
+  --color-line: light-dark(#6d8ea1, #6f92a6);
+  --color-panel: light-dark(#ffffff, #0d2232);
+  --color-shade: rgb(0 0 0 / 0.5);
+  --color-focus: light-dark(#10293a, #ffcb57);
+
+  --color-wall: light-dark(#8c2c22, #5b2220);
+  --color-groove: light-dark(rgb(60 8 4 / 0.28), rgb(0 0 0 / 0.3));
+  --color-on-wall: light-dark(#ffffff, #fff6f0);
+  --color-soft-on-wall: light-dark(#f6d9d2, #e6c3bb);
+  --color-trim: light-dark(#ffffff, #dfe6ea);
+  --color-glass: light-dark(#9dbccb, #1b3346);
+  --color-roof: light-dark(#33434f, #0a1a27);
+  --color-brick: #a5493a;
+  --color-smoke: light-dark(#ffffff, #7c97a7);
+  --color-stone: light-dark(#55656f, #2a3a45);
+  --color-on-stone: #ffffff;
+  --color-lamp: #ffcb57;
+  --color-bright-lamp: #ffdc8b;
+  --color-on-lamp: #2c1c00;
+
+  --color-keyword: light-dark(#8c2c22, #ffb59e);
+  --color-string: light-dark(#2f6233, #b5dba0);
+  --color-number: light-dark(#0f5f86, #9ad3f2);
+  --color-comment: light-dark(#4b6779, #a5bccb);
+
+  --font-sans: 'Avenir Next', Avenir, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --animate-flicker: flicker 1.2s steps(1) infinite;
+  --animate-smoke: smoke 2.7s ease-out infinite;
+  --animate-late: late 1.5s steps(1);
+  @keyframes late {
+    from { visibility: hidden; }
+  }
+  @keyframes flicker {
+    0%, 100% { fill: var(--color-lamp); }
+    45% { fill: var(--color-glass); }
+  }
+  @keyframes smoke {
+    from { transform: translate(0, 7px); opacity: 0.95; }
+    to { transform: translate(34px, -30px); opacity: 0; }
+  }
+}
+
+@layer base {
+  :root { color-scheme: light dark; }
+  :root[data-theme='light'] { color-scheme: light; }
+  :root[data-theme='dark'] { color-scheme: dark; }
+  body {
+    background: linear-gradient(var(--color-sky) 20%, var(--color-horizon)) fixed;
+    color: var(--color-ink);
+    caret-color: currentColor;
+    font: 500 16px/1.6 var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: var(--color-lamp); color: var(--color-on-lamp); }
+  ::placeholder { color: inherit; opacity: 1; }
+  /* The house sets --focus, because dark blue is hard to see on red. */
+  :focus-visible { outline: 3px solid var(--focus, var(--color-focus)); outline-offset: var(--focus-offset, 2px); border-radius: 3px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation: none !important; transition: none !important; }
+  }
+}
+
+/* Boards with a groove between them. */
+@utility wall {
+  background: repeating-linear-gradient(90deg, var(--color-groove) 0 1px, transparent 1px 22px) var(--color-wall);
+}
+
+/* A few stars at night, only where there is no text. By day they are transparent. */
+@utility stars {
+  background-image: radial-gradient(circle at 53% 30%, var(--color-star) 1px, transparent 1.5px),
+    radial-gradient(circle at 61% 78%, var(--color-star) 1px, transparent 1.7px), radial-gradient(circle at 70% 24%, var(--color-star) 1px, transparent 1.6px),
+    radial-gradient(circle at 78% 66%, var(--color-star) 1px, transparent 1.5px), radial-gradient(circle at 87% 28%, var(--color-star) 1px, transparent 1.7px),
+    radial-gradient(circle at 99% 84%, var(--color-star) 1px, transparent 1.5px), radial-gradient(circle at 3% 34%, var(--color-star) 1px, transparent 1.6px),
+    radial-gradient(circle at 8% 12%, var(--color-star) 1px, transparent 1.5px);
+}
