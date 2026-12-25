@@ -31,6 +31,7 @@ struct ChatFormat {
   std::string id = std::format("chatcmpl-{:08x}{:08x}", std::random_device()(), std::random_device()());
   std::time_t created = std::time(nullptr);
   std::string model;
+  std::size_t dropped_messages = 0;
 
   Reply whole(const std::string& text, const Update& end) const {
     Reply result = {{"id", id}, {"object", "chat.completion"}, {"created", created}, {"model", model}};
@@ -38,6 +39,12 @@ struct ChatFormat {
                                       {"message", {{"role", "assistant"}, {"content", text}}},
                                       {"finish_reason", name_of(end.finish_reason)}}});
     add_numbers(result, end.statistics);
+    if (dropped_messages > 0) result["dropped_messages"] = dropped_messages;
+    return result;
+  }
+  Reply first_chunk() const {
+    Reply result = chunk({{"role", "assistant"}, {"content", ""}}, nullptr);
+    if (dropped_messages > 0) result["dropped_messages"] = dropped_messages;
     return result;
   }
 
@@ -67,7 +74,7 @@ class AnswerStream {
 
   // Sends what is new. Returns false once nobody is listening any more.
   bool send_more(std::size_t sent_so_far, httplib::DataSink& sink) const {
-    if (sent_so_far == 0) return send(sink, format_.chunk({{"role", "assistant"}, {"content", ""}}, nullptr));
+    if (sent_so_far == 0) return send(sink, format_.first_chunk());
     const auto update = answer_->next(check_interval);
     if (!update) return sink.is_writable();
     if (update->kind == Update::Kind::text) return send(sink, format_.chunk({{"content", update->text}}, nullptr));
@@ -105,7 +112,7 @@ void answer_chat(Engine& engine, std::atomic<int>& open_answers, const httplib::
     throw RequestError(404, "model_not_loaded", std::format("This model isn't loaded. The one in use is {}.", status.model));
   }
 
-  const auto answer = engine.ask(status.model, std::move(chat.messages), std::move(chat.options));
+  const auto answer = engine.ask(status.model, std::move(chat.messages), std::move(chat.options), chat.drop_oldest_messages);
   if (!answer) {
     response.set_header("Retry-After", "1");
     throw RequestError(429, "busy", "Too many questions are waiting already. Try again in a moment.");
@@ -136,7 +143,7 @@ void answer_chat(Engine& engine, std::atomic<int>& open_answers, const httplib::
   if (!start) return;
   check(*start);
 
-  const ChatFormat format{.model = status.model};
+  const ChatFormat format{.model = status.model, .dropped_messages = start->dropped_messages};
   if (chat.stream) {
     response.set_chunked_content_provider(
         "text/event-stream", [stream = AnswerStream(answer, format, chat.include_usage), hold](

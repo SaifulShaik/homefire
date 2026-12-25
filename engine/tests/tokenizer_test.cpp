@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <fstream>
 #include <random>
+#include <tuple>
 
 namespace homefire::test {
 namespace {
@@ -222,6 +223,43 @@ TEST(TokenizerFile, IsRefusedIfItsRulesAreUnknown) {
     EXPECT_NE(answer_to(broken).find("damaged"), std::string::npos) << broken;
   }
   EXPECT_THROW(Tokenizer("/no/such/tokenizer.json"), Error);
+}
+
+TEST(LongChats, LoseTheirOldestMessages) {
+  const Tokenizer tokenizer(HOMEFIRE_TEST_DATA "/tiny-grouped-tied/tokenizer.json");
+  const std::vector<ChatMessage> chat = {{"system", "Be kind."}, {"user", "one"}, {"assistant", "first"}, {"assistant", "more"},
+                                         {"user", "two"}, {"assistant", "second"}, {"user", "three, which is the longest of them all"}};
+  const auto size = [&](const std::vector<ChatMessage>& messages) { return chat_prompt(tokenizer, messages).size(); };
+  const auto texts = [](const std::vector<ChatMessage>& messages) {
+    std::string result;
+    for (const ChatMessage& message : messages) result += message.content.substr(0, message.content.find(',')) + "|";
+    return result;
+  };
+  // How much room there is, how many messages have to go, and what is left.
+  const std::size_t all = size(chat);
+  const std::size_t without_one = size({chat[0], chat[4], chat[5], chat[6]});
+  const std::size_t without_two = size({chat[0], chat[6]});
+  const std::vector<std::tuple<std::size_t, std::size_t, std::string>> cases = {
+      {all, 0, "Be kind.|one|first|more|two|second|three|"},
+      {all - 1, 3, "Be kind.|two|second|three|"},
+      {without_one, 3, "Be kind.|two|second|three|"},
+      {without_one - 1, 5, "Be kind.|three|"},
+      {without_two, 5, "Be kind.|three|"},
+      {0, 5, "Be kind.|three|"},
+  };
+  for (const auto& [most, dropped, left] : cases) {
+    std::vector<ChatMessage> messages = chat;
+    EXPECT_EQ(drop_oldest(tokenizer, messages, most), dropped) << most;
+    EXPECT_EQ(texts(messages), left) << most;
+    if (dropped < 5) EXPECT_LE(size(messages), most);
+  }
+  // The model's usual system message takes up room too.
+  std::vector<ChatMessage> no_system(chat.begin() + 1, chat.end());
+  EXPECT_EQ(drop_oldest(tokenizer, no_system, size(no_system) - 1), 3u);
+  EXPECT_EQ(texts(no_system), "two|second|three|");
+  std::vector<ChatMessage> only_question = {chat[1]}, nothing;
+  EXPECT_EQ(drop_oldest(tokenizer, only_question, 0), 0u);
+  EXPECT_EQ(drop_oldest(tokenizer, nothing, 0), 0u);
 }
 
 TEST(ChatFormat, IsRefusedIfUnknown) {

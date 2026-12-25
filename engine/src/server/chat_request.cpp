@@ -64,6 +64,10 @@ ChatRequest read_chat_request(const json& request) {
         refuse("\"stream_options\" can only hold \"include_usage\".");
       }
       result.include_usage = read_yes_or_no("include_usage", value["include_usage"]);
+    } else if (name == "truncation") {
+      const std::string& choice = read_text(name, value, 100);
+      if (choice != "auto" && choice != "disabled") refuse("\"truncation\" has to be \"auto\" or \"disabled\".");
+      result.drop_oldest_messages = choice == "auto";
     } else if (name == "temperature") {
       sampling.temperature = read_number(name, value);
     } else if (name == "top_p") {

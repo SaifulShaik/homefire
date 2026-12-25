@@ -26,7 +26,8 @@ const json example = {
        {"finish_reason", "stop"},
        {"completion_tokens", 3},
        {"first_token_seconds", 0.2935},
-       {"tokens_per_second", 87.125}}}}};
+       {"tokens_per_second", 87.125},
+       {"dropped_messages", 4}}}}};
 
 class Chats : public ServerTest {
  protected:
@@ -148,7 +149,7 @@ TEST_F(Chats, RefuseWhatDoesNotBelongThere) {
       message("Hi"), message({{"role", "user"}}), message({{"role", "robot"}, {"content", "Hi"}}),
       message({{"role", "user"}, {"content", std::string(100'001, 'x')}}),
       message({{"role", "user"}, {"content", "Hi"}, {"model", "x"}}), answer("other", 1), answer("finish_reason", "tired"),
-      answer("completion_tokens", -1), answer("tokens_per_second", "fast"), answer("model", 1),
+      answer("completion_tokens", -1), answer("dropped_messages", 1.5), answer("tokens_per_second", "fast"), answer("model", 1),
       {{"title", "good"}, {"messages", "bad"}},
   };
   auto client = running_->client();

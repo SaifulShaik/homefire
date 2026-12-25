@@ -38,7 +38,7 @@ double now() {
 void check_answer_field(const std::string& role, const std::string& name, const nlohmann::json& value) {
   if (role == "assistant") {
     if (name == "model") return void(read_text(name, value, 1000));
-    if (name == "completion_tokens") return void(read_whole_number(name, value));
+    if (name == "completion_tokens" || name == "dropped_messages") return void(read_whole_number(name, value));
     if (name == "first_token_seconds" || name == "tokens_per_second") return void(read_number(name, value));
     if (name == "finish_reason") {
       const std::string& reason = read_text(name, value, 100);

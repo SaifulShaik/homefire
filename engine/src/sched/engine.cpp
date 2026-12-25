@@ -2,6 +2,7 @@
 
 #include "core/error.h"
 
+#include <algorithm>
 #include <exception>
 #include <format>
 #include <new>
@@ -40,7 +41,8 @@ void Engine::change_model(EngineStatus::State state, NextModel next) {
   work_arrived_.notify_one();
 }
 
-std::shared_ptr<Answer> Engine::ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options) {
+std::shared_ptr<Answer> Engine::ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options,
+                                    bool drop_oldest_messages) {
   auto answer = std::make_shared<Answer>();
   {
     const std::lock_guard lock(mutex_);
@@ -49,7 +51,7 @@ std::shared_ptr<Answer> Engine::ask(std::string model, std::vector<ChatMessage> 
       answer->updates_.push({Update::Kind::failed, "Homefire is shutting down."});
       return answer;
     }
-    waiting_.push_back({std::move(model), std::move(messages), std::move(options), answer});
+    waiting_.push_back({std::move(model), std::move(messages), std::move(options), drop_oldest_messages, answer});
   }
   work_arrived_.notify_one();
   return answer;
@@ -141,7 +143,14 @@ void Engine::try_to_write(Question& question) {
 void Engine::write(Question& question) {
   Queue<Update>& updates = question.answer->updates_;
   std::optional<Generation> generation;
+  std::size_t dropped = 0;
   try {
+    if (question.drop_oldest_messages) {
+      // An answer needs room too. But a very high limit for it shouldn't cost the whole conversation.
+      const auto longest = static_cast<std::size_t>(loaded_->model.config.max_positions);
+      const std::size_t for_the_answer = std::min(question.options.max_tokens, longest / 4);
+      dropped = drop_oldest(loaded_->tokenizer, question.messages, longest - for_the_answer);
+    }
     question.options.stop_tokens = end_of_answer(loaded_->tokenizer);
     generation.emplace(*loaded_, chat_prompt(loaded_->tokenizer, question.messages), std::move(question.options));
   } catch (const TooLongError& error) {
@@ -151,7 +160,7 @@ void Engine::write(Question& question) {
     updates.push({Update::Kind::refused, error.what()});
     return;
   }
-  updates.push({Update::Kind::started});
+  updates.push({.kind = Update::Kind::started, .dropped_messages = dropped});
   const auto seconds = [](Clock::duration time) { return std::chrono::duration<double>(time).count(); };
   const double waited = seconds(Clock::now() - question.asked);
   while (generation->finish_reason() == FinishReason::none) {

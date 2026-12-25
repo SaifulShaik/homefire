@@ -15,6 +15,7 @@ struct ChatRequest {
   std::string model;  // empty if the request doesn't say
   bool stream = false;
   bool include_usage = false;
+  bool drop_oldest_messages = false;  // instead of refusing a conversation that is too long
   GenerationOptions options;
 };
 

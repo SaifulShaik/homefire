@@ -12,6 +12,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <array>
+#include <cstddef>
 #include <fstream>
 #include <functional>
 #include <future>
@@ -234,6 +236,81 @@ TEST_F(TinyServer, AnswersLikeTheEngineItself) {
   }
 }
 
+// Sends these bytes and returns everything that comes back until the server closes the connection.
+std::string send_raw(int port, const std::string& bytes) {
+  const int connection = socket(AF_INET, SOCK_STREAM, 0);
+  const sockaddr_in address = this_computer(port);
+  EXPECT_EQ(connect(connection, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
+  EXPECT_EQ(send(connection, bytes.data(), bytes.size(), 0), std::ssize(bytes));
+  const timeval patience{.tv_sec = 10, .tv_usec = 0};
+  setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof(patience));
+  std::string answer;
+  char buffer[4096];
+  while (const auto size = recv(connection, buffer, sizeof(buffer), 0)) {
+    if (size < 0) break;
+    answer.append(buffer, static_cast<std::size_t>(size));
+  }
+  close(connection);
+  return answer;
+}
+
+TEST_F(TinyServer, LeavesOutTheOldestMessagesIfAsked) {
+  const json system = {{"role", "system"}, {"content", "Be brief."}};
+  const json last = {{"role", "user"}, {"content", "is 42"}};
+  json request = question();
+  request["messages"] = json::array({system});
+  for (int i = 0; i < 12; ++i) {
+    request["messages"].push_back({{"role", "user"}, {"content", "is " + std::to_string(i) + " more than " + std::to_string(i + 1)}});
+    request["messages"].push_back({{"role", "assistant"}, {"content", "no it is not"}});
+  }
+  request["messages"].push_back(last);
+  auto client = running_.client();
+  const auto ask = [&](const json& body) { return client.Post(chat, body.dump(), json_type); };
+  expect_error(ask(request), 400, "too_long");
+  request["truncation"] = "disabled";
+  expect_error(ask(request), 400, "too_long");
+
+  request["truncation"] = "auto";
+  const auto result = ask(request);
+  ASSERT_EQ(result->status, 200) << result->body;
+  const json answer = json::parse(result->body);
+  const std::size_t dropped = answer["dropped_messages"];
+  EXPECT_GT(dropped, 0u);
+  EXPECT_EQ(dropped % 2, 0u) << "an answer goes together with its question";
+  // Room for 20 tokens of the answer in a model that can handle 256.
+  EXPECT_LE(answer["usage"]["prompt_tokens"], 236);
+  EXPECT_EQ(answer["usage"]["completion_tokens"], 20);
+
+  // It is the same answer as without these messages.
+  json shorter = question();
+  shorter["messages"] = request["messages"];
+  shorter["messages"].erase(shorter["messages"].begin() + 1, shorter["messages"].begin() + 1 + static_cast<std::ptrdiff_t>(dropped));
+  EXPECT_EQ(shorter["messages"].front(), system);
+  EXPECT_EQ(shorter["messages"].back(), last);
+  const json same = json::parse(ask(shorter)->body);
+  EXPECT_EQ(same["choices"], answer["choices"]);
+  EXPECT_EQ(same["usage"], answer["usage"]);
+  EXPECT_FALSE(same.contains("dropped_messages"));
+
+  // A very high limit for the answer only gets a quarter of the room.
+  json greedy = request;
+  greedy["max_tokens"] = 1'000'000;
+  const json long_answer = json::parse(ask(greedy)->body);
+  EXPECT_LE(long_answer["usage"]["prompt_tokens"], 192);
+  EXPECT_GT(long_answer["usage"]["prompt_tokens"], 128);
+
+  request["stream"] = true;
+  const std::vector<json> events = events_of(ask(request)->body);
+  EXPECT_EQ(events.front()["dropped_messages"], dropped);
+  EXPECT_FALSE(events[1].contains("dropped_messages"));
+
+  // Nothing helps if the question alone is too long.
+  json too_long = question(std::string(5000, 'a'));
+  too_long["truncation"] = "auto";
+  expect_error(ask(too_long), 400, "too_long");
+}
+
+// The app's files are sent as they are, and nothing outside their folder is.
 TEST_F(TinyServer, UsesTheSettingsOfTheRequest) {
   const auto answer_to = [&](const json& changes) {
     json request = question();
@@ -254,24 +331,6 @@ TEST_F(TinyServer, UsesTheSettingsOfTheRequest) {
   EXPECT_EQ(answer_to(hot), answer_to(hot));
   EXPECT_NE(answer_to(hot), answer_to({{"temperature", 1}, {"seed", 8}}));
   EXPECT_NE(answer_to({{"temperature", 1}}), answer_to({{"temperature", 1}})) << "without a seed, every answer is different";
-}
-
-// Sends these bytes and returns everything that comes back until the server closes the connection.
-std::string send_raw(int port, const std::string& bytes) {
-  const int connection = socket(AF_INET, SOCK_STREAM, 0);
-  const sockaddr_in address = this_computer(port);
-  EXPECT_EQ(connect(connection, reinterpret_cast<const sockaddr*>(&address), sizeof(address)), 0);
-  EXPECT_EQ(send(connection, bytes.data(), bytes.size(), 0), std::ssize(bytes));
-  const timeval patience{.tv_sec = 10, .tv_usec = 0};
-  setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof(patience));
-  std::string answer;
-  char buffer[4096];
-  while (const auto size = recv(connection, buffer, sizeof(buffer), 0)) {
-    if (size < 0) break;
-    answer.append(buffer, static_cast<std::size_t>(size));
-  }
-  close(connection);
-  return answer;
 }
 
 TEST_F(TinyServer, RefusesOtherWebsites) {
@@ -344,6 +403,7 @@ TEST_F(TinyServer, RefusesMalformedRequests) {
       with("temperature", "hot"), with("temperature", -1), with("temperature", 2.5), with("top_p", 1.5), with("top_p", true),
       with("top_k", -1), with("top_k", 1.5), with("seed", -1), with("seed", "x"), with("max_tokens", 0), with("max_tokens", -5),
       with("max_tokens", 1e300), with("stop", ""), with("stop", 5), with("stop", {"a", "b", "c", "d", "e"}), with("stop", {1}),
+      with("truncation", "always"), with("truncation", true),
       with("stream", "yes"), with("stream_options", true), with("stream_options", {{"other", true}}), with("model", 7),
       with("n", 2), with("tools", json::array()), with("temprature", 1), with(std::string(1000, 'x'), 1),
   };

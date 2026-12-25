@@ -102,6 +102,7 @@ Answers the last message of a conversation.
 | `seed` | Random | The same seed gives the same answer again |
 | `max_tokens` | 512 | The answer is cut off after this many tokens. `max_completion_tokens` means the same |
 | `stop` | None | One text, or a list of up to 4. The answer ends right before any of them |
+| `truncation` | `disabled` | What happens if the conversation is too long for the model. `disabled` refuses it with the code `too_long`. `auto` leaves out the oldest messages, see [below](#long-conversations) |
 
 A field that isn't in this table is refused, so that nothing is ignored without telling you. The only exceptions are `n`, `presence_penalty`, `frequency_penalty` and `logprobs`, if they ask for what Homefire does anyway. A field set to `null` counts as left out.
 
@@ -140,6 +141,14 @@ data: [DONE]
 ```
 
 The event with the numbers only comes with `include_usage`. If something goes wrong after the start, an event with an `error` comes instead, in the form shown above, and the stream ends without `[DONE]`.
+
+### Long conversations
+
+A model can only read a certain number of tokens at once: 8,192 for the SmolLM2 models. With `"truncation": "auto"`, the oldest messages are left out until the rest fits. The system message always stays, and so does the last question. If that one is too long by itself, the request is still refused. Some room is kept free for the answer: `max_tokens`, but at most a quarter of what the model can read.
+
+If messages were left out, `dropped_messages` says how many, not counting the system message. It is part of an answer in one piece, or of the first event of a stream. The name and values of `truncation` come from OpenAI's newer Responses API.
+
+### Stopping
 
 To stop an answer, close the connection. The engine stops before its next step and frees the memory. This also works for an answer in one piece, and for one that is still waiting for its turn. Answers are written one after the other.
 
@@ -223,7 +232,7 @@ Every chat is a file of its own, in the folder `Homefire/chats` of your user dat
 }
 ```
 
-A message needs a `role` and a `content`, with the same limits as for [`/v1/chat/completions`](#post-v1chatcompletions). An answer can also have the other fields shown here. Its `finish_reason` can be `stop`, `length`, `cancelled` or `failed`.
+A message needs a `role` and a `content`, with the same limits as for [`/v1/chat/completions`](#post-v1chatcompletions). An answer can also have the other fields shown here, and `dropped_messages`. Its `finish_reason` can be `stop`, `length`, `cancelled` or `failed`.
 
 | Request | What it does | Response |
 |---|---|---|

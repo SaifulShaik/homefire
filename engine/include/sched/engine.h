@@ -37,6 +37,7 @@ class Answer {
     std::string text = {};
     FinishReason finish_reason = FinishReason::none;
     GenerationStatistics statistics = {};
+    std::size_t dropped_messages = 0;  // for `started`: how many of the oldest ones the model won't see
   };
 
   // The next piece of news, or nothing if there is none for a while.
@@ -77,8 +78,10 @@ class Engine {
   void unload();
 
   // Returns right away. The answer is written as soon as the ones before it are done, and it fails if the
-  // model in use is another one by then. Returns null if too many are waiting already.
-  std::shared_ptr<Answer> ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options);
+  // model in use is another one by then. Returns null if too many are waiting already. If the conversation is
+  // too long for the model, it is refused, or loses its oldest messages if `drop_oldest_messages` is set.
+  std::shared_ptr<Answer> ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options,
+                              bool drop_oldest_messages = false);
 
   // Ends an answer before the engine's next step and frees its memory. If it is still waiting, it gives up
   // its place. Can be called at any time, and more than once.
@@ -99,6 +102,7 @@ class Engine {
     std::string model;
     std::vector<ChatMessage> messages;
     GenerationOptions options;
+    bool drop_oldest_messages;
     std::shared_ptr<Answer> answer;
     Clock::time_point asked = Clock::now();
   };

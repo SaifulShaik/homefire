@@ -22,6 +22,11 @@ void check_chat_format(const std::filesystem::path& tokenizer_config);
 // the first message isn't a system message, the model's default one is added.
 std::vector<TokenId> chat_prompt(const Tokenizer& tokenizer, std::span<const ChatMessage> messages);
 
+// Takes out the oldest messages until the prompt has at most `most` tokens, and returns how many that were. A
+// system message at the start stays. So does the last message, even if it alone is too long. The first message
+// that is left is a question, because an answer without its question makes no sense.
+std::size_t drop_oldest(const Tokenizer& tokenizer, std::vector<ChatMessage>& messages, std::size_t most);
+
 // The tokens with which a model says that its answer is complete.
 std::vector<TokenId> end_of_answer(const Tokenizer& tokenizer);
 
