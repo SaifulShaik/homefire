@@ -57,12 +57,17 @@ add_library(homefire_engine STATIC
   src/core/paths.cpp
   src/core/sha256.cpp
   src/core/tensor.cpp
+  src/core/utf8.cpp
   src/core/version.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
   src/loader/mapped_file.cpp
   src/loader/model_files.cpp
-  src/loader/safetensors.cpp)
+  src/loader/safetensors.cpp
+  src/tokenizer/character_ranges.cpp
+  src/tokenizer/chat.cpp
+  src/tokenizer/split.cpp
+  src/tokenizer/tokenizer.cpp)
 target_include_directories(homefire_engine PUBLIC include)
 target_link_libraries(homefire_engine PRIVATE CURL::libcurl nlohmann_json::nlohmann_json)
 

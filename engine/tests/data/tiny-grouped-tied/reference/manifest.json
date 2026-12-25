@@ -6,7 +6,8 @@
  },
  "sha256": {
   "config.json": "b4ceaeb00012bf38afceff29de87592347374d9e47fe1d5661be7000f43cb718",
-  "model.safetensors": "ddf5c4a4b716c3ecbcca23c415d39eb802362378c9d104e8fc510986de166223"
+  "model.safetensors": "ddf5c4a4b716c3ecbcca23c415d39eb802362378c9d104e8fc510986de166223",
+  "tokenizer.json": "e1d90ce7fd1bd2cf7c5f09580f4401d908a5d7e76250ed857d35a491a308f8bd"
  },
  "prompts": {
   "one_token": {

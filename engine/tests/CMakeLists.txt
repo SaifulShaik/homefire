@@ -15,6 +15,7 @@ add_executable(homefire_tests
   safetensors_test.cpp
   sha256_test.cpp
   tensor_test.cpp
+  tokenizer_test.cpp
   support/reference.cpp)
 target_include_directories(homefire_tests PRIVATE .)
 target_link_libraries(homefire_tests PRIVATE

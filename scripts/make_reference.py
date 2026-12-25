@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import shutil
 import sys
 import tempfile
@@ -22,6 +23,8 @@ from pathlib import Path
 os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["HF_HUB_OFFLINE"] = "1"
 
+import numpy
+import tokenizers
 import torch
 import transformers
 from safetensors import safe_open
@@ -68,22 +71,106 @@ CHAT_PROMPTS = {
 }
 
 
+def load_tokenizer(folder):
+    """The tokenizer exactly as tokenizer.json describes it.
+
+    transformers 5.27.1 loads this model's tokenizer without its rule for digits. That changes the tokens
+    wherever several spaces or line breaks come before a number, so its own tokens can't be used here.
+    """
+    return tokenizers.Tokenizer.from_file(str(folder / "tokenizer.json"))
+
+
+def chat_text(folder, messages):
+    chat = transformers.AutoTokenizer.from_pretrained(folder)
+    return chat.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+
+
 def make_prompts(folder, vocab_size):
-    """Return {name: {"ids": [...], ...}}, using the model's own tokenizer if it has one."""
-    if not (folder / "tokenizer.json").exists():
+    """Return {name: {"ids": [...], ...}}."""
+    if vocab_size < 1000:  # A tiny model. Its answers are part of the repository, so they should stay small.
         return {
             "one_token": {"ids": [7]},
             "short": {"ids": [3, 141, 59, 265, 358, 97, 93, 238]},
             "long": {"ids": [(31 * i * i + 17 * i + 5) % vocab_size for i in range(48)]},
         }
-    tokenizer = transformers.AutoTokenizer.from_pretrained(folder)
+    tokenizer = load_tokenizer(folder)
     prompts = {name: {"text": text} for name, text in TEXT_PROMPTS.items()}
     for name, messages in CHAT_PROMPTS.items():
-        text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        prompts[name] = {"messages": messages, "text": text}
+        prompts[name] = {"messages": messages, "text": chat_text(folder, messages)}
     for prompt in prompts.values():
-        prompt["ids"] = tokenizer(prompt["text"], add_special_tokens=False)["input_ids"]
+        prompt["ids"] = tokenizer.encode(prompt["text"], add_special_tokens=False).ids
     return prompts
+
+
+# Text that is easy to split in the wrong place.
+TRICKY_TEXTS = [
+    *("", " ", "  ", "\n", " \n", "\n ", "\t\t", "a ", " a", "  a", "a  b", "a\n\nb", "a \n b", "\r\n\r\n", "a\u00a0b", "a\u3000\u3000b"),
+    *("1", "12", " 12", "  12", "a1b2", "1 2", "1  2", "3.14", "1,000,000", "x2 y 3z", "²", "½", "Ⅷ", "٣٤", "१२"),
+    *("I'm", "we'll", "they've", "you're", "it's", "can't", "he'd", "I'M", "'s", " 's", "''s", "'sample", "rock 'n' roll", "5's"),
+    *("e\u0301", "naïve café", "ß", "İ", "ﬁ", "한국어", "नमस्ते", "ไทย", "👩‍🚀", "🇯🇵🇯🇵", "👍🏽", "\u200b", "\ufeff", "\ufffd"),
+    *("\x00", "\x04", "a\x04b", "\x16\x17", "\x7f", "\x85", "\U00040000", "\U0010ffff", "\U00011de0", "\U00016ff4"),
+    *("<|im_start|>", "<|im_end|>\n", " <|im_end|> ", "<|im_end", "<<|im_end|>>", "<|im_start|><|im_start|>", "<repo_name><reponame>"),
+    *("a" * 1000, "-" * 1000, " " * 1000, "ab" * 500, "\n" * 300, "<" * 300, "the " * 100),
+]
+PARTS = {
+    "words": ["the", "Hello", "I'm", "THEY'RE", "'sample", "naïve", "über", "東京", "Привет", "مرحبا", "नमस्ते", "e\u0301", "x"],
+    "gaps": [" ", " ", " ", "  ", "   ", "\n", "\n\n", "\t", "\r\n", " \n", "\n ", "\u00a0", "\u3000", "\u2028"],
+    "marks": [".", ",", "?", "...", "'", "''", '"', "=>", "🍕", "👩‍🚀", "🇯🇵", "\u200d", "€", "²", "½", "٣", "\x00", "\x04", "\U00040000"],
+    "special": ["<|im_start|>", "<|im_end|>", "<|endoftext|>", "<repo_name>", "<|im_end", "|>", "<"],
+}
+TRICKY_CHATS = [
+    [{"role": "user", "content": "Hi"}],
+    [{"role": "user", "content": ""}],
+    [{"role": "user", "content": "\n\n  two line breaks first, two spaces last  "}],
+    [{"role": "system", "content": ""}, {"role": "user", "content": "12 🍕 for 3?"}],
+    [{"role": "user", "content": "one"}, {"role": "system", "content": "two"}, {"role": "assistant", "content": "three\n"}],
+]
+
+
+def random_text(rng):
+    def part():
+        kind = rng.choice([*PARTS, "gaps", "number", "any"])
+        if kind == "number":
+            return str(rng.randrange(10 ** rng.randrange(1, 7)))
+        if kind == "any":
+            return chr(rng.choice([rng.randrange(0x80, 0x3000), rng.randrange(0x3000, 0xD800), rng.randrange(0xE000, 0x110000)]))
+        return rng.choice(PARTS[kind])
+
+    return "".join(part() for _ in range(rng.randrange(1, 30)))
+
+
+def checksum_of_all_characters(tokenizer):
+    """A checksum of where the library splits a text that has every Unicode character in several places."""
+    lengths = []
+    for start in range(0, 0x110000, 0x1000):
+        characters = [chr(c) for c in range(start, start + 0x1000) if not 0xD800 <= c <= 0xDFFF]
+        text = "".join(f"a{c}{c} {c}!{c}0" for c in characters)
+        # A piece has one character for every byte of the original text.
+        pieces = [len(piece) for piece, _ in tokenizer.pre_tokenizer.pre_tokenize_str(text)]
+        lengths.append(numpy.array(pieces, dtype="<u4").tobytes())
+    return zlib.crc32(b"".join(lengths))
+
+
+def tokenizer_answers(folder, random_texts):
+    """Texts and the tokens the library makes of them, to compare the engine's tokenizer with."""
+    tokenizer = load_tokenizer(folder)
+    rng = random.Random(1)
+    texts = TRICKY_TEXTS + [random_text(rng) for _ in range(random_texts)]
+    ids = [encoding.ids for encoding in tokenizer.encode_batch(texts, add_special_tokens=False)]
+    chats = [
+        {"messages": messages, "ids": tokenizer.encode(chat_text(folder, messages), add_special_tokens=False).ids}
+        for messages in TRICKY_CHATS
+    ]
+    tokenizer.encode_special_tokens = True  # now special tokens in the text are treated as ordinary text
+    plain_ids = [encoding.ids for encoding in tokenizer.encode_batch(texts, add_special_tokens=False)]
+    return {
+        "made_with": {"tokenizers": tokenizers.__version__},
+        "all_characters_crc32": checksum_of_all_characters(tokenizer),
+        "texts": [
+            {"text": text, "ids": a, **({} if a == b else {"plain_ids": b})} for text, a, b in zip(texts, ids, plain_ids)
+        ],
+        "chats": chats,
+    }
 
 
 def load_model(folder):
@@ -215,6 +302,8 @@ def make_answers(folder, out):
         "weights": describe_weights(folder / "model.safetensors"),
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    tokens = tokenizer_answers(folder, random_texts=100 if config["vocab_size"] < 1000 else 20_000)
+    (out / "tokenizer.json").write_text(json.dumps(tokens) + "\n", encoding="utf-8")
 
 
 def compare(saved, fresh):
