@@ -22,4 +22,7 @@ void check_chat_format(const std::filesystem::path& tokenizer_config);
 // the first message isn't a system message, the model's default one is added.
 std::vector<TokenId> chat_prompt(const Tokenizer& tokenizer, std::span<const ChatMessage> messages);
 
+// The tokens with which a model says that its answer is complete.
+std::vector<TokenId> end_of_answer(const Tokenizer& tokenizer);
+
 }  // namespace homefire

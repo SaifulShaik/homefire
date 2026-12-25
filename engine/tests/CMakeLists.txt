@@ -16,12 +16,15 @@ add_executable(homefire_tests
   config_test.cpp
   download_test.cpp
   forward_test.cpp
+  generation_test.cpp
   math_test.cpp
   model_files_test.cpp
   reference_test.cpp
   safetensors_test.cpp
+  sampler_test.cpp
   sha256_test.cpp
   tensor_test.cpp
+  text_stream_test.cpp
   tokenizer_test.cpp
   support/reference.cpp)
 target_include_directories(homefire_tests PRIVATE .)

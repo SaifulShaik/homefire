@@ -65,104 +65,114 @@ std::vector<float> by_head(std::span<const float> values, const std::vector<std:
   return result;
 }
 
-class ForwardPass : public ModelTest {
- protected:
-  void SetUp() override {
-    ModelTest::SetUp();
-    if (IsSkipped()) return;
-    model_ = std::make_unique<Model>(ModelFiles(folder()));
-    const auto manifest = read_json(answers() / "manifest.json");
-    for (const auto& [name, prompt] : manifest["prompts"].items()) {
-      prompts_[name] = read_arrays(answers() / (name + ".safetensors"));
-    }
-    ASSERT_FALSE(prompts_.empty());
-  }
+// The limit from the project's plan for the final scores.
+constexpr float score_tolerance = 1e-3f;
 
-  static std::vector<TokenId> tokens_of(const std::map<std::string, Array>& arrays) {
-    const auto& ids = arrays.at("token_ids").ints;
-    return {ids.begin(), ids.end()};
-  }
-
-  std::unique_ptr<Model> model_;
-  std::map<std::string, std::map<std::string, Array>> prompts_;
-};
-
-// How far a step may be off. The final scores have the limit from the project's plan. Behind the first layer
-// some numbers reach 3,000, where float32 itself only has steps of 0.0002.
+// How far any other step may be off. Behind the first layer some numbers reach 3,000, where float32 itself
+// only has steps of 0.0002.
 float tolerance_for(const std::string& step, std::span<const float> expected) {
   if (step == "embeddings") return 0;
-  if (step == "logits") return 1e-3f;
   if (step.starts_with("layer0.")) return first_layer_tolerance;
   float largest = 0;
   for (const float value : expected) largest = std::max(largest, std::abs(value));
   return std::max(first_layer_tolerance, 1e-5f * largest);
 }
 
-TEST_P(ForwardPass, MatchesPythonAtEveryStep) {
-  Comparison steps, scores;
-  std::ptrdiff_t compared = 0, saved = 0, positions = 0, same_top_token = 0;
-  for (const auto& [prompt, arrays] : prompts_) {
-    const auto tokens = tokens_of(arrays);
-    const auto result = forward(*model_, tokens, [&](std::string_view name, std::span<const float> found) {
-      const std::string step(name);
-      // Behind the first layers the library's rounding errors are larger than ours. That is why Python also
-      // worked out the exact results there.
-      auto expected = arrays.find("exact." + step);
-      if (expected == arrays.end()) expected = arrays.find(step);
-      if (expected == arrays.end()) return;  // Python only saved the inside of the first layer
-      const Array& array = expected->second;
-      const auto values = step.ends_with("_rotated") ? by_head(found, array.shape) : std::vector(found.begin(), found.end());
-      (step == "logits" ? scores : steps).check(prompt + ": " + step, values, array.floats, tolerance_for(step, array.floats));
-      ++compared;
-    });
-    // Everything Python saved, apart from the tokens, the angles and the greedy answers, which aren't steps,
-    // and the exact results, which are steps it saved twice.
-    saved += std::ranges::count_if(arrays, [](const auto& array) {
-      const std::string& step = array.first;
-      return !array.second.floats.empty() && !step.starts_with("rope_") && !step.starts_with("greedy_") &&
-             !step.starts_with("exact.");
-    });
+std::ptrdiff_t likeliest(std::span<const float> scores) { return std::ranges::max_element(scores) - scores.begin(); }
 
-    cpu::Matrix expected(result.rows, result.columns);
-    expected.values = arrays.at("logits").floats;
-    for (std::size_t row = 0; row < result.rows; ++row) {
-      const auto top = [row](const cpu::Matrix& all) { return std::ranges::max_element(all.row(row)) - all.row(row).begin(); };
-      same_top_token += top(result) == top(expected);
-      ++positions;
-    }
-  }
+class ForwardPass : public PromptTest {};
+
+TEST_P(ForwardPass, MatchesPythonAtEveryStep) {
+  const Model model{ModelFiles(folder())};
+  KeyValueCache cache(model.config);
+  Comparison steps;
+  std::ptrdiff_t compared = 0;
+  const auto rows = forward(model, tokens<TokenId>("token_ids"), cache, [&](std::string_view name, std::span<const float> found) {
+    const std::string step(name);
+    // Behind the first layers the library's rounding errors are larger than ours. That is why Python also
+    // worked out the exact results there.
+    auto expected = answers().find("exact." + step);
+    if (expected == answers().end()) expected = answers().find(step);
+    if (expected == answers().end()) return;  // Python only saved the inside of the first layer
+    const Array& array = expected->second;
+    const auto values = step.ends_with("_rotated") ? by_head(found, array.shape) : std::vector(found.begin(), found.end());
+    steps.check(step, values, array.floats, tolerance_for(step, array.floats));
+    ++compared;
+  });
   EXPECT_EQ(steps.first_problem(), "");
+  // Everything Python saved, apart from the tokens, the angles and the greedy answers, which aren't steps,
+  // the exact results, which are steps it saved twice, and the scores, which come next.
+  EXPECT_EQ(compared, std::ranges::count_if(answers(), [](const auto& array) {
+    const std::string& step = array.first;
+    return !array.second.floats.empty() && !step.starts_with("rope_") && !step.starts_with("greedy_") &&
+           !step.starts_with("exact.") && step != "logits";
+  })) << "every step that Python saved should be compared";
+
+  Comparison scores;
+  std::size_t same_token = 0;
+  const std::span<const float> expected = answers().at("logits").floats;
+  for (std::size_t i = 0; i < rows.rows; ++i) {
+    const auto found = score(model, rows.row(i));
+    const auto python = expected.subspan(i * found.size(), found.size());
+    scores.check(std::format("the score after token {}", i), found, python, score_tolerance);
+    same_token += likeliest(found) == likeliest(python);
+  }
   EXPECT_EQ(scores.first_problem(), "");
-  EXPECT_EQ(compared, saved) << "every step that Python saved should be compared";
-  EXPECT_EQ(same_top_token, positions);
-  std::cout << std::format("{}: final scores, {}; top token the same at {} of {} positions\n",
-                           GetParam().folder.filename().string(), scores.summary(), same_top_token, positions);
+  EXPECT_EQ(same_token, rows.rows);
+  std::cout << std::format("final scores: {}. Likeliest token the same at {} of {} positions\n", scores.summary(),
+                           same_token, rows.rows);
 }
 
-TEST_P(ForwardPass, RotatesByTheSameAnglesAsPython) {
+class ForwardPassOfModel : public ModelTest {};
+
+TEST_P(ForwardPassOfModel, RotatesByTheSameAnglesAsPython) {
+  const auto arrays = read_arrays(answers() / "long.safetensors");  // the angles are the same for every prompt
+  const Rotation rotation(read_config(folder() / "config.json"), 0, arrays.at("token_ids").ints.size());
   Comparison comparison;
-  for (const auto& [prompt, arrays] : prompts_) {
-    const Rotation rotation(model_->config, 0, arrays.at("token_ids").ints.size());
-    for (const auto& [name, ours] : {std::pair{"rope_cos", &rotation.cosines}, {"rope_sin", &rotation.sines}}) {
-      // The library's rows hold the same angles twice, once for each half.
-      std::vector<float> twice;
-      for (std::size_t row = 0; row < ours->rows; ++row) {
-        for (int half = 0; half < 2; ++half) twice.insert(twice.end(), ours->row(row).begin(), ours->row(row).end());
-      }
-      comparison.check(prompt + ": " + name, twice, arrays.at(name).floats, 1e-6f);
+  for (const auto& [name, ours] : {std::pair{"rope_cos", &rotation.cosines}, {"rope_sin", &rotation.sines}}) {
+    // The library's rows hold the same angles twice, once for each half.
+    std::vector<float> twice;
+    for (std::size_t row = 0; row < ours->rows; ++row) {
+      for (int half = 0; half < 2; ++half) twice.insert(twice.end(), ours->row(row).begin(), ours->row(row).end());
     }
+    comparison.check(name, twice, arrays.at(name).floats, 1e-6f);
   }
   EXPECT_EQ(comparison.first_problem(), "");
 }
 
-TEST_P(ForwardPass, RefusesTokensTheModelDoesNotHave) {
-  for (const auto token : {TokenId{-1}, static_cast<TokenId>(model_->config.vocab_size)}) {
-    EXPECT_THROW(embed(*model_, std::vector{token}), Error) << token;
+TEST_P(ForwardPassOfModel, RefusesTokensTheModelDoesNotHave) {
+  const Model model{ModelFiles(folder())};
+  for (const auto token : {TokenId{-1}, static_cast<TokenId>(model.config.vocab_size)}) {
+    EXPECT_THROW(embed(model, std::vector{token}), Error) << token;
   }
 }
 
-INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPass, tiny_models);
-INSTANTIATE_TEST_SUITE_P(NeedsDownload, ForwardPass, downloaded_models);
+class ForwardPassInParts : public ModelTest {};
+
+// Not just close, but the same down to the last bit: it doesn't matter whether a text goes through the
+// model at once, in parts, or token by token.
+TEST_P(ForwardPassInParts, GivesExactlyTheSameResult) {
+  const Model model{ModelFiles(folder())};
+  const auto ids = read_arrays(answers() / "long.safetensors").at("token_ids").ints;
+  const std::vector<TokenId> text(ids.begin(), ids.end());
+  KeyValueCache whole(model.config);
+  const auto expected = forward(model, text, whole);
+  for (const std::size_t size : {1, 2, 7, 32}) {
+    KeyValueCache cache(model.config);
+    cpu::Matrix rows;
+    for (std::size_t i = 0; i < text.size(); i += size) {
+      rows.append(forward(model, std::span(text).subspan(i, std::min(size, text.size() - i)), cache));
+    }
+    EXPECT_EQ(rows.values, expected.values) << "in parts of " << size;
+    EXPECT_EQ(cache.length(), text.size());
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPass, tiny_prompts);
+INSTANTIATE_TEST_SUITE_P(NeedsDownload, ForwardPass, downloaded_prompts);
+INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPassOfModel, tiny_models);
+INSTANTIATE_TEST_SUITE_P(NeedsDownload, ForwardPassOfModel, downloaded_models);
+INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPassInParts, tiny_models);
 
 }  // namespace
 }  // namespace homefire::test

@@ -66,11 +66,15 @@ add_library(homefire_engine STATIC
   src/loader/model_files.cpp
   src/loader/safetensors.cpp
   src/model/forward.cpp
+  src/model/loaded_model.cpp
   src/model/model.cpp
   src/model/rotary.cpp
+  src/sampling/sampler.cpp
+  src/sched/generation.cpp
   src/tokenizer/character_ranges.cpp
   src/tokenizer/chat.cpp
   src/tokenizer/split.cpp
+  src/tokenizer/text_stream.cpp
   src/tokenizer/tokenizer.cpp)
 target_include_directories(homefire_engine PUBLIC include)
 target_link_libraries(homefire_engine PRIVATE CURL::libcurl nlohmann_json::nlohmann_json)
@@ -79,7 +83,10 @@ target_link_libraries(homefire_engine PRIVATE CURL::libcurl nlohmann_json::nlohm
 set_source_files_properties(src/core/version.cpp PROPERTIES
   COMPILE_DEFINITIONS "HOMEFIRE_VERSION=\"${PROJECT_VERSION}\"")
 
-add_executable(homefire src/cli/download_command.cpp src/cli/main.cpp src/cli/tokens_command.cpp)
+add_executable(homefire
+  src/cli/download_command.cpp
+  src/cli/main.cpp
+  src/cli/tokens_command.cpp)
 target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11)
 
 if(HOMEFIRE_BUILD_TESTS)

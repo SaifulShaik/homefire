@@ -22,4 +22,31 @@ Utf8Character read_character(std::string_view text) {
   return {code, size};
 }
 
+std::string valid_utf8(std::string_view text) {
+  std::string result;
+  while (!text.empty()) {
+    const auto [code, size] = read_character(text);
+    const bool invalid = code == 0xFFFD && size == 1;
+    result += invalid ? "\xEF\xBF\xBD" : text.substr(0, size);
+    text.remove_prefix(size);
+  }
+  return result;
+}
+
+std::size_t unfinished_bytes(std::string_view text) {
+  for (std::size_t size = 1; size <= 3 && size <= text.size(); ++size) {
+    const std::string_view end = text.substr(text.size() - size);
+    const auto first = static_cast<unsigned char>(end[0]);
+    if ((first & 0xC0) == 0x80) continue;  // the middle of a character, so its first byte is further back
+    const std::size_t needed = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : 2;
+    if (first < 0xC2 || first > 0xF4 || size >= needed) return 0;
+    if (size == 1) return 1;
+    // Fill in the missing bytes. If that gives no valid character, waiting for the real ones is pointless.
+    std::string filled(end);
+    filled.resize(needed, '\x80');
+    return read_character(filled).size == needed ? size : 0;
+  }
+  return 0;
+}
+
 }  // namespace homefire

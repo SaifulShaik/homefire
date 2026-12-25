@@ -41,6 +41,12 @@ std::vector<float> sum(const Array& a, const Array& b) {
   return result;
 }
 
+TEST_P(ReferenceAnswers, CoverThePromptsTheOtherTestsUse) {
+  std::vector<std::string> names;
+  for (const auto& [prompt, arrays] : arrays_) names.push_back(prompt);
+  EXPECT_EQ(names, prompt_names(GetParam()));
+}
+
 TEST_P(ReferenceAnswers, HaveTheShapesTheConfigPromises) {
   const auto hidden = setting("hidden_size"), inner = setting("intermediate_size");
   const auto heads = setting("num_attention_heads"), key_value_heads = setting("num_key_value_heads");

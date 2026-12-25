@@ -22,7 +22,7 @@ void add(Matrix& sum, const Matrix& other) {
 // Attention lets every token gather information from the tokens before it. Its query is compared with
 // their keys, and the better they fit, the more of their value it takes.
 Matrix attention(const ModelConfig& config, const Layer& layer, const Rotation& rotation, const Matrix& input,
-                 const StepObserver& observer) {
+                 KeyValueCache::Layer& cache, const StepObserver& observer) {
   Matrix query = cpu::multiply(layer.query, input);
   Matrix key = cpu::multiply(layer.key, input);
   const Matrix value = cpu::multiply(layer.value, input);
@@ -42,22 +42,26 @@ Matrix attention(const ModelConfig& config, const Layer& layer, const Rotation& 
   show(observer, "query_rotated", query);
   show(observer, "key_rotated", key);
 
+  const std::size_t earlier = cache.keys.rows;
+  cache.keys.append(key);
+  cache.values.append(value);
+
   Matrix mixed(input.rows, heads * size);
-  Matrix all_shares = observer ? Matrix(heads * input.rows, input.rows) : Matrix();
+  Matrix all_shares = observer ? Matrix(heads * input.rows, earlier + input.rows) : Matrix();
   const float scale = 1.0f / std::sqrt(static_cast<float>(size));
   std::vector<float> shares;
   for (std::size_t head = 0; head < heads; ++head) {
     // Several neighbouring query heads can share one key/value head.
     const std::size_t shared_head = head * key_value_heads / heads;
     for (std::size_t token = 0; token < input.rows; ++token) {
-      shares.resize(token + 1);  // a token sees itself and everything before it, but nothing after it
+      shares.resize(earlier + token + 1);  // a token sees itself and everything before it, but nothing after it
       for (std::size_t other = 0; other < shares.size(); ++other) {
-        shares[other] = cpu::dot(part(query.row(token), head), part(key.row(other), shared_head)) * scale;
+        shares[other] = cpu::dot(part(query.row(token), head), part(cache.keys.row(other), shared_head)) * scale;
       }
       cpu::softmax(shares);
       const auto result = part(mixed.row(token), head);
       for (std::size_t other = 0; other < shares.size(); ++other) {
-        const auto taken = part(value.row(other), shared_head);
+        const auto taken = part(cache.values.row(other), shared_head);
         for (std::size_t i = 0; i < size; ++i) result[i] += shares[other] * taken[i];
       }
       if (observer) std::ranges::copy(shares, all_shares.row(head * input.rows + token).begin());
@@ -93,13 +97,13 @@ Matrix embed(const Model& model, std::span<const TokenId> tokens) {
 }
 
 Matrix run_layer(const ModelConfig& config, const Layer& layer, const Rotation& rotation, const Matrix& hidden,
-                 const StepObserver& observer) {
+                 KeyValueCache::Layer& cache, const StepObserver& observer) {
   const auto epsilon = static_cast<float>(config.rms_norm_eps);
   // Both steps add their result to what was there before, so nothing the earlier layers found gets lost.
   Matrix output = hidden;
   Matrix step = cpu::rms_norm(output, layer.attention_norm, epsilon);
   show(observer, "attention_norm", step);
-  step = attention(config, layer, rotation, step, observer);
+  step = attention(config, layer, rotation, step, cache, observer);
   show(observer, "attention_out", step);
   add(output, step);
   show(observer, "after_attention", output);
@@ -113,10 +117,11 @@ Matrix run_layer(const ModelConfig& config, const Layer& layer, const Rotation& 
   return output;
 }
 
-Matrix forward(const Model& model, std::span<const TokenId> tokens, const StepObserver& observer) {
+Matrix forward(const Model& model, std::span<const TokenId> tokens, KeyValueCache& cache,
+               const StepObserver& observer) {
   Matrix hidden = embed(model, tokens);
   show(observer, "embeddings", hidden);
-  const Rotation rotation(model.config, 0, tokens.size());
+  const Rotation rotation(model.config, cache.length(), tokens.size());
   for (std::size_t i = 0; i < model.layers.size(); ++i) {
     StepObserver layer_observer;
     if (observer) {
@@ -124,13 +129,17 @@ Matrix forward(const Model& model, std::span<const TokenId> tokens, const StepOb
         observer(std::format("layer{}.{}", i, step), values);
       };
     }
-    hidden = run_layer(model.config, model.layers[i], rotation, hidden, layer_observer);
+    hidden = run_layer(model.config, model.layers[i], rotation, hidden, cache.layers[i], layer_observer);
   }
   hidden = cpu::rms_norm(hidden, model.final_norm, static_cast<float>(model.config.rms_norm_eps));
   show(observer, "final_norm", hidden);
-  Matrix scores = cpu::multiply(model.output(), hidden);
-  show(observer, "logits", scores);
-  return scores;
+  return hidden;
+}
+
+std::vector<float> score(const Model& model, std::span<const float> row) {
+  Matrix input(1, row.size());
+  std::ranges::copy(row, input.values.begin());
+  return cpu::multiply(model.output(), input).values;
 }
 
 }  // namespace homefire

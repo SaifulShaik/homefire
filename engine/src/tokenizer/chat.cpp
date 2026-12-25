@@ -58,4 +58,8 @@ std::vector<TokenId> chat_prompt(const Tokenizer& tokenizer, std::span<const Cha
   return prompt;
 }
 
+std::vector<TokenId> end_of_answer(const Tokenizer& tokenizer) {
+  return {tokenizer.special_token("<|im_end|>"), tokenizer.special_token("<|endoftext|>")};
+}
+
 }  // namespace homefire

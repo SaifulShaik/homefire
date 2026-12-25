@@ -6,6 +6,12 @@
 
 namespace homefire::cpu {
 
+void Matrix::append(const Matrix& other) {
+  columns = other.columns;
+  rows += other.rows;
+  values.insert(values.end(), other.values.begin(), other.values.end());
+}
+
 float dot(std::span<const float> a, std::span<const float> b) {
   // Sixteen sums side by side instead of one. That lets the compiler use the processor's vector
   // instructions, and rounding errors stay smaller because each sum takes in fewer numbers.

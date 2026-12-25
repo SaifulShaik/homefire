@@ -15,6 +15,9 @@ struct Matrix {
   std::span<float> row(std::size_t i) { return std::span(values).subspan(i * columns, columns); }
   std::span<const float> row(std::size_t i) const { return std::span(values).subspan(i * columns, columns); }
 
+  // Adds the rows of another matrix below these. An empty matrix takes on the other one's width.
+  void append(const Matrix& other);
+
   std::size_t rows = 0;
   std::size_t columns = 0;
   std::vector<float> values;
