@@ -1,0 +1,257 @@
+"""Save known-correct answers from the transformers library, for the C++ tests to compare with.
+
+    python scripts/make_reference.py models/SmolLM2-135M-Instruct
+    python scripts/make_reference.py models/SmolLM2-135M-Instruct --check
+
+The first command writes a "reference" folder inside the model's folder. The second makes every answer
+again and fails unless each file comes out identical, byte for byte.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+# Both must be set before torch and transformers load. With several threads, sums can be split up
+# differently from run to run and round differently. Everything needed is already in the model's folder.
+os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
+os.environ["HF_HUB_OFFLINE"] = "1"
+
+import torch
+import transformers
+from safetensors import safe_open
+from safetensors.torch import save_file
+from transformers.models.llama import modeling_llama
+
+transformers.utils.logging.disable_progress_bar()
+
+GREEDY_TOKENS = 50
+
+# The engine's logits may be off by up to 0.001. If the two likeliest tokens were closer than twice that,
+# rounding alone could swap them, and a correct engine could fail.
+SMALLEST_FAIR_GAP = 0.002
+
+TEXT_PROMPTS = {
+    "plain": "The capital of France is",
+    "code": "def add(a, b):\n    return a + b\n\n\nprint(add(2, 3))  # prints",
+    "emoji": "Pizza night 🍕🎉 with the whole crew 👩‍🚀🇯🇵 was",
+    "numbers": "In 2024 the price rose 3.5% to $1,299.00, and 12 * 144 = 1728, so",
+    "spaces": "one  two   three    four\t\tfive \n\n   six ",
+    "non_english": "¿Dónde está la estación? 東京は日本の首都です。 Привет, мир! مرحبا بالعالم",
+    "long": (
+        "The lighthouse keeper wrote one line in the log every evening, even when nothing had happened. "
+        "On the first of March he noted that the gulls had come back. On the second he noted that they "
+        "would not be quiet. By the middle of the month the entries had grown longer, because a small boat "
+        "had begun to pass the rocks each night without a lamp, and he could not decide whether to report "
+        "it. He asked the baker, who said it was surely a fisherman. He asked the harbour master, who said "
+        "there were no fishermen left. So he bought a second lamp, carried it down the iron steps and set "
+        "it on the lowest rock, where the tide would just reach it at midnight. The next evening the log "
+        "had only three words in it: the boat stopped. After that,"
+    ),
+}
+
+CHAT_PROMPTS = {
+    "chat": [
+        {"role": "user", "content": "What is the capital of Japan?"},
+        {"role": "assistant", "content": "The capital of Japan is Tokyo."},
+        {"role": "user", "content": "What is it famous for?"},
+    ],
+    "chat_own_system": [
+        {"role": "system", "content": "You answer in one short sentence."},
+        {"role": "user", "content": "Why is the sky blue?"},
+    ],
+}
+
+
+def make_prompts(folder, vocab_size):
+    """Return {name: {"ids": [...], ...}}, using the model's own tokenizer if it has one."""
+    if not (folder / "tokenizer.json").exists():
+        return {
+            "one_token": {"ids": [7]},
+            "short": {"ids": [3, 141, 59, 265, 358, 97, 93, 238]},
+            "long": {"ids": [(31 * i * i + 17 * i + 5) % vocab_size for i in range(48)]},
+        }
+    tokenizer = transformers.AutoTokenizer.from_pretrained(folder)
+    prompts = {name: {"text": text} for name, text in TEXT_PROMPTS.items()}
+    for name, messages in CHAT_PROMPTS.items():
+        text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        prompts[name] = {"messages": messages, "text": text}
+    for prompt in prompts.values():
+        prompt["ids"] = tokenizer(prompt["text"], add_special_tokens=False)["input_ids"]
+    return prompts
+
+
+def load_model(folder):
+    # "eager" is the plain version of attention, the only one that hands back the attention weights.
+    model, report = transformers.AutoModelForCausalLM.from_pretrained(
+        folder, dtype=torch.float32, attn_implementation="eager", output_loading_info=True
+    )
+    # transformers only warns about missing weights and fills them with random numbers.
+    problems = {kind: keys for kind, keys in report.items() if keys}
+    if problems:
+        sys.exit(f"The weights in {folder} don't match its config.json: {problems}")
+    return model.eval()
+
+
+def forward_pass(model, ids):
+    """Run the model once and keep the result of every step the engine will be compared on."""
+    kept = {}
+
+    def output_of(name, module):
+        return module.register_forward_hook(lambda _module, _inputs, output: kept.update({name: output}))
+
+    def input_of(name, module):
+        return module.register_forward_pre_hook(lambda _module, inputs: kept.update({name: inputs[0]}))
+
+    def outputs_of(names, module):
+        return module.register_forward_hook(lambda _module, _inputs, output: kept.update(zip(names, output)))
+
+    body = model.model
+    first = body.layers[0]
+    attention, feed_forward = first.self_attn, first.mlp
+    hooks = [
+        output_of("embeddings", body.embed_tokens),
+        outputs_of(["rope_cos", "rope_sin"], body.rotary_emb),
+        output_of("layer0.attention_norm", first.input_layernorm),
+        output_of("layer0.query", attention.q_proj),
+        output_of("layer0.key", attention.k_proj),
+        output_of("layer0.value", attention.v_proj),
+        input_of("layer0.attention_mixed", attention.o_proj),
+        outputs_of(["layer0.attention_out", "layer0.attention_weights"], attention),
+        input_of("layer0.after_attention", first.post_attention_layernorm),
+        output_of("layer0.feed_forward_norm", first.post_attention_layernorm),
+        output_of("layer0.gate", feed_forward.gate_proj),
+        output_of("layer0.up", feed_forward.up_proj),
+        input_of("layer0.gated", feed_forward.down_proj),
+        output_of("layer0.feed_forward_out", feed_forward),
+        *(output_of(f"layer{i}.output", layer) for i, layer in enumerate(body.layers)),
+        output_of("final_norm", body.norm),
+        output_of("logits", model.lm_head),
+    ]
+
+    # Rotating the queries and keys is a plain function, not a module, so a hook can't see it.
+    rotate = modeling_llama.apply_rotary_pos_emb
+
+    def rotate_and_keep(*args, **kwargs):
+        query, key = rotate(*args, **kwargs)
+        kept.setdefault("layer0.query_rotated", query)  # setdefault: layer 0 runs first, ignore the rest
+        kept.setdefault("layer0.key_rotated", key)
+        return query, key
+
+    modeling_llama.apply_rotary_pos_emb = rotate_and_keep
+    try:
+        model(input_ids=torch.tensor([ids]), use_cache=False)
+    finally:
+        modeling_llama.apply_rotary_pos_emb = rotate
+        for hook in hooks:
+            hook.remove()
+    return {name: value[0].contiguous().clone() for name, value in kept.items()}
+
+
+def greedy_tokens(model, ids):
+    """Pick the likeliest token 50 times. Never stops early, so every prompt gives the same amount to compare.
+
+    The gap is how far the likeliest token was ahead of the runner-up. If the engine ever disagrees
+    where the gap is tiny, rounding is the likely reason; where it is large, there is a real bug.
+    """
+    tokens, gaps, cache, step = [], [], None, torch.tensor([ids])
+    for _ in range(GREEDY_TOKENS):
+        result = model(input_ids=step, cache=cache, use_cache=True)
+        cache = result.cache
+        best = result.logits[0, -1].topk(2)
+        tokens.append(best.indices[0])
+        gaps.append(best.values[0] - best.values[1])
+        step = best.indices[:1].view(1, 1)
+    return {"greedy_tokens": torch.stack(tokens), "greedy_gaps": torch.stack(gaps)}
+
+
+def refuse_near_ties(name, answers):
+    best = answers["logits"].topk(2).values
+    closest = min((best[:, 0] - best[:, 1]).min().item(), answers["greedy_gaps"].min().item())
+    if closest < SMALLEST_FAIR_GAP:
+        sys.exit(f"Prompt '{name}' has two tokens nearly tied (gap {closest:.4f}), so it can't test fairly. Reword it.")
+
+
+def checksum(tensor):
+    return zlib.crc32(tensor.numpy().tobytes())
+
+
+def describe_weights(path):
+    """List every weight with a checksum of its float32 values, to check the engine's loader against."""
+    weights = {}
+    with safe_open(path, "pt") as file:
+        for name in sorted(file.keys()):
+            values = file.get_tensor(name).to(torch.float32)
+            weights[name] = {
+                "dtype": file.get_slice(name).get_dtype(),
+                "shape": list(values.shape),
+                "crc32": checksum(values),
+            }
+    return weights
+
+
+def make_answers(folder, out):
+    config = json.loads((folder / "config.json").read_text())
+    model = load_model(folder)
+    prompts = make_prompts(folder, config["vocab_size"])
+    with torch.inference_mode():
+        for name, prompt in prompts.items():
+            ids = prompt["ids"]
+            answers = {"token_ids": torch.tensor(ids), **forward_pass(model, ids), **greedy_tokens(model, ids)}
+            refuse_near_ties(name, answers)
+            save_file(answers, out / f"{name}.safetensors")
+            prompt["crc32"] = {array: checksum(values) for array, values in sorted(answers.items())}
+    inputs = [p for p in ("config.json", "model.safetensors", "tokenizer.json") if (folder / p).exists()]
+    manifest = {
+        "model": folder.resolve().name,
+        "made_with": {"torch": torch.__version__, "transformers": transformers.__version__},
+        "sha256": {p: hashlib.sha256((folder / p).read_bytes()).hexdigest() for p in inputs},
+        "prompts": prompts,
+        "weights": describe_weights(folder / "model.safetensors"),
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def compare(saved, fresh):
+    """Print one line per file and return how many differ."""
+    different = 0
+    for name in sorted({p.name for p in saved.glob("*")} | {p.name for p in fresh.glob("*")}):
+        a, b = saved / name, fresh / name
+        same = a.exists() and b.exists() and a.read_bytes() == b.read_bytes()
+        different += not same
+        print(f"  {'identical' if same else 'DIFFERENT'}  {name}  ({(b if b.exists() else a).stat().st_size:,} bytes)")
+    return different
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Save known-correct answers for the C++ tests.")
+    parser.add_argument("model_folder", type=Path)
+    parser.add_argument("--check", action="store_true", help="make the answers again and compare with the saved ones")
+    args = parser.parse_args()
+
+    torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
+
+    saved = args.model_folder / "reference"
+    with tempfile.TemporaryDirectory() as temporary:
+        fresh = Path(temporary) / "reference"
+        fresh.mkdir()
+        make_answers(args.model_folder, fresh)
+        if args.check:
+            different = compare(saved, fresh)
+            print(f"{args.model_folder.name}: " + (f"{different} files differ" if different else "every file is identical"))
+            sys.exit(1 if different else 0)
+        # Replace the whole folder, so no answer from an older set of prompts is left behind.
+        if saved.exists():
+            shutil.rmtree(saved)
+        shutil.move(fresh, saved)
+        print(f"{args.model_folder.name}: saved {len(list(saved.iterdir()))} files")
+
+
+if __name__ == "__main__":
+    main()

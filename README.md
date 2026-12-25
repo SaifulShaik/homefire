@@ -13,7 +13,7 @@ Homefire will be a private AI chat app that runs entirely on your own computer: 
    brew install cmake ninja
    ```
 
-2. Build the engine and run it.
+2. Build the engine and run it. The first time, this also downloads two small libraries it uses, nlohmann/json and GoogleTest.
 
    ```bash
    cmake -S engine -B build -G Ninja
@@ -34,4 +34,5 @@ Homefire is being built for three models from Hugging Face, all under the Apache
 ## More
 
 - [How the project is organised](docs/architecture.md)
+- [How the engine's answers are checked](scripts/README.md)
 - [MIT license](LICENSE)

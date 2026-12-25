@@ -1,0 +1,320 @@
+{
+ "model": "tiny-grouped-tied",
+ "made_with": {
+  "torch": "2.11.0",
+  "transformers": "5.27.1"
+ },
+ "sha256": {
+  "config.json": "b4ceaeb00012bf38afceff29de87592347374d9e47fe1d5661be7000f43cb718",
+  "model.safetensors": "ddf5c4a4b716c3ecbcca23c415d39eb802362378c9d104e8fc510986de166223"
+ },
+ "prompts": {
+  "one_token": {
+   "ids": [
+    7
+   ],
+   "crc32": {
+    "embeddings": 747185923,
+    "final_norm": 1316694115,
+    "greedy_gaps": 1925702659,
+    "greedy_tokens": 2831897403,
+    "layer0.after_attention": 1703186839,
+    "layer0.attention_mixed": 3125836303,
+    "layer0.attention_norm": 2804712629,
+    "layer0.attention_out": 651708926,
+    "layer0.attention_weights": 3899135062,
+    "layer0.feed_forward_norm": 668272042,
+    "layer0.feed_forward_out": 3981997191,
+    "layer0.gate": 4280574014,
+    "layer0.gated": 1928687683,
+    "layer0.key": 3319799946,
+    "layer0.key_rotated": 3319799946,
+    "layer0.output": 409215341,
+    "layer0.query": 1401973704,
+    "layer0.query_rotated": 1401973704,
+    "layer0.up": 1947251587,
+    "layer0.value": 2468617318,
+    "layer1.output": 222402002,
+    "logits": 3325773467,
+    "rope_cos": 4137743041,
+    "rope_sin": 420107693,
+    "token_ids": 1877464688
+   }
+  },
+  "short": {
+   "ids": [
+    3,
+    141,
+    59,
+    265,
+    358,
+    97,
+    93,
+    238
+   ],
+   "crc32": {
+    "embeddings": 3111168156,
+    "final_norm": 2193608575,
+    "greedy_gaps": 3410584099,
+    "greedy_tokens": 1081742993,
+    "layer0.after_attention": 2871346785,
+    "layer0.attention_mixed": 2112671539,
+    "layer0.attention_norm": 1599014999,
+    "layer0.attention_out": 1472473807,
+    "layer0.attention_weights": 1926192393,
+    "layer0.feed_forward_norm": 1645336656,
+    "layer0.feed_forward_out": 2242921290,
+    "layer0.gate": 4014711242,
+    "layer0.gated": 2666276958,
+    "layer0.key": 2386228694,
+    "layer0.key_rotated": 3652742918,
+    "layer0.output": 3501810523,
+    "layer0.query": 3101254597,
+    "layer0.query_rotated": 1740469140,
+    "layer0.up": 948392349,
+    "layer0.value": 4133782723,
+    "layer1.output": 993204873,
+    "logits": 2985233606,
+    "rope_cos": 3048961398,
+    "rope_sin": 1749745243,
+    "token_ids": 4064625535
+   }
+  },
+  "long": {
+   "ids": [
+    5,
+    53,
+    163,
+    335,
+    57,
+    353,
+    199,
+    107,
+    77,
+    109,
+    203,
+    359,
+    65,
+    345,
+    175,
+    67,
+    21,
+    37,
+    115,
+    255,
+    457,
+    209,
+    23,
+    411,
+    349,
+    349,
+    411,
+    23,
+    209,
+    457,
+    255,
+    115,
+    37,
+    21,
+    67,
+    175,
+    345,
+    65,
+    359,
+    203,
+    109,
+    77,
+    107,
+    199,
+    353,
+    57,
+    335,
+    163
+   ],
+   "crc32": {
+    "embeddings": 2128263984,
+    "final_norm": 926790158,
+    "greedy_gaps": 459808791,
+    "greedy_tokens": 2733129595,
+    "layer0.after_attention": 2066713013,
+    "layer0.attention_mixed": 2214411472,
+    "layer0.attention_norm": 2010719816,
+    "layer0.attention_out": 24474615,
+    "layer0.attention_weights": 966802460,
+    "layer0.feed_forward_norm": 3587150015,
+    "layer0.feed_forward_out": 1465629706,
+    "layer0.gate": 262819873,
+    "layer0.gated": 532612631,
+    "layer0.key": 3710688290,
+    "layer0.key_rotated": 3402884489,
+    "layer0.output": 3406082940,
+    "layer0.query": 3526427107,
+    "layer0.query_rotated": 3134346843,
+    "layer0.up": 768151282,
+    "layer0.value": 1596401382,
+    "layer1.output": 329389228,
+    "logits": 138891652,
+    "rope_cos": 3049263467,
+    "rope_sin": 586310016,
+    "token_ids": 1558137599
+   }
+  }
+ },
+ "weights": {
+  "model.embed_tokens.weight": {
+   "dtype": "F32",
+   "shape": [
+    512,
+    32
+   ],
+   "crc32": 3355049023
+  },
+  "model.layers.0.input_layernorm.weight": {
+   "dtype": "F32",
+   "shape": [
+    32
+   ],
+   "crc32": 1562776323
+  },
+  "model.layers.0.mlp.down_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    32,
+    64
+   ],
+   "crc32": 2552494187
+  },
+  "model.layers.0.mlp.gate_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    64,
+    32
+   ],
+   "crc32": 3725483633
+  },
+  "model.layers.0.mlp.up_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    64,
+    32
+   ],
+   "crc32": 2314719090
+  },
+  "model.layers.0.post_attention_layernorm.weight": {
+   "dtype": "F32",
+   "shape": [
+    32
+   ],
+   "crc32": 1557217471
+  },
+  "model.layers.0.self_attn.k_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    16,
+    32
+   ],
+   "crc32": 448333462
+  },
+  "model.layers.0.self_attn.o_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    32,
+    32
+   ],
+   "crc32": 417155481
+  },
+  "model.layers.0.self_attn.q_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    32,
+    32
+   ],
+   "crc32": 3034491987
+  },
+  "model.layers.0.self_attn.v_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    16,
+    32
+   ],
+   "crc32": 719878139
+  },
+  "model.layers.1.input_layernorm.weight": {
+   "dtype": "F32",
+   "shape": [
+    32
+   ],
+   "crc32": 1930291156
+  },
+  "model.layers.1.mlp.down_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    32,
+    64
+   ],
+   "crc32": 495898775
+  },
+  "model.layers.1.mlp.gate_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    64,
+    32
+   ],
+   "crc32": 411235668
+  },
+  "model.layers.1.mlp.up_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    64,
+    32
+   ],
+   "crc32": 3848873520
+  },
+  "model.layers.1.post_attention_layernorm.weight": {
+   "dtype": "F32",
+   "shape": [
+    32
+   ],
+   "crc32": 2214209741
+  },
+  "model.layers.1.self_attn.k_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    16,
+    32
+   ],
+   "crc32": 3130160190
+  },
+  "model.layers.1.self_attn.o_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    32,
+    32
+   ],
+   "crc32": 3037264664
+  },
+  "model.layers.1.self_attn.q_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    32,
+    32
+   ],
+   "crc32": 1450353001
+  },
+  "model.layers.1.self_attn.v_proj.weight": {
+   "dtype": "F32",
+   "shape": [
+    16,
+    32
+   ],
+   "crc32": 1935471119
+  },
+  "model.norm.weight": {
+   "dtype": "F32",
+   "shape": [
+    32
+   ],
+   "crc32": 4234541766
+  }
+ }
+}

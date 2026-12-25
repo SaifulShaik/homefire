@@ -8,7 +8,7 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far only the program itself and its version number exist. The rest of this page says where each part will go.
+So far there is the program, which prints its version, and a set of [known-correct answers](../scripts/README.md) to check the engine against. The rest of this page says where each part will go.
 
 ## Engine folders
 
@@ -32,7 +32,7 @@ So far only the program itself and its version number exist. The rest of this pa
 
 | Folder | What belongs there |
 |---|---|
-| `engine/tests/` | C++ tests |
+| `engine/tests/` | C++ tests, and the tiny models they use |
 | `app/src/` | Chat, sidebar, settings and dashboard |
 | `app/src-tauri/` | The desktop window |
 | `scripts/` | Python checks against the `transformers` library, and benchmarks |

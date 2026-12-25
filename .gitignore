@@ -2,6 +2,8 @@
 /models/
 *.safetensors
 *.gguf
+# The tests' tiny random models are the exception: small, and ours
+!/engine/tests/data/**/*.safetensors
 
 # Secrets
 .env
