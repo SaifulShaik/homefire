@@ -16,6 +16,10 @@
    ],
    "crc32": {
     "embeddings": 297212390,
+    "exact.final_norm": 672324695,
+    "exact.layer0.output": 4081407776,
+    "exact.layer1.output": 3052518354,
+    "exact.layer2.output": 1810570503,
     "final_norm": 3382324730,
     "greedy_gaps": 3759621385,
     "greedy_tokens": 4089056896,
@@ -56,6 +60,10 @@
    ],
    "crc32": {
     "embeddings": 1572951547,
+    "exact.final_norm": 1127265869,
+    "exact.layer0.output": 3932245258,
+    "exact.layer1.output": 3424823571,
+    "exact.layer2.output": 2862841535,
     "final_norm": 414710120,
     "greedy_gaps": 345912359,
     "greedy_tokens": 2719355750,
@@ -136,6 +144,10 @@
    ],
    "crc32": {
     "embeddings": 4075307364,
+    "exact.final_norm": 3402628658,
+    "exact.layer0.output": 2927563413,
+    "exact.layer1.output": 4200119365,
+    "exact.layer2.output": 622775981,
     "final_norm": 3747273283,
     "greedy_gaps": 3373939466,
     "greedy_tokens": 478177895,

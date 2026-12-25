@@ -13,7 +13,11 @@ cpu::Matrix matrix_from(const TensorView& tensor) {
 
 }  // namespace
 
-Model::Model(const ModelFiles& files) : config(files.config), embeddings(matrix_from(files.weights.embeddings)) {
+Model::Model(const ModelFiles& files)
+    : config(files.config),
+      embeddings(matrix_from(files.weights.embeddings)),
+      final_norm(to_float32(files.weights.final_norm)) {
+  if (!config.tie_word_embeddings) own_output = matrix_from(files.weights.output);
   for (const LayerWeights& from : files.weights.layers) {
     layers.push_back({
         .attention_norm = to_float32(from.attention_norm),

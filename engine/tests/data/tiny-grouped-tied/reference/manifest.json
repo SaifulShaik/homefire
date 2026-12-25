@@ -16,6 +16,9 @@
    ],
    "crc32": {
     "embeddings": 747185923,
+    "exact.final_norm": 2901960217,
+    "exact.layer0.output": 786142829,
+    "exact.layer1.output": 3937622009,
     "final_norm": 1316694115,
     "greedy_gaps": 1925702659,
     "greedy_tokens": 2831897403,
@@ -55,6 +58,9 @@
    ],
    "crc32": {
     "embeddings": 3111168156,
+    "exact.final_norm": 1335747005,
+    "exact.layer0.output": 1437609810,
+    "exact.layer1.output": 281842687,
     "final_norm": 2193608575,
     "greedy_gaps": 3410584099,
     "greedy_tokens": 1081742993,
@@ -134,6 +140,9 @@
    ],
    "crc32": {
     "embeddings": 2128263984,
+    "exact.final_norm": 3537999420,
+    "exact.layer0.output": 4280775042,
+    "exact.layer1.output": 3057763202,
     "final_norm": 926790158,
     "greedy_gaps": 459808791,
     "greedy_tokens": 2733129595,

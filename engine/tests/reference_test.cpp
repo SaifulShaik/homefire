@@ -71,12 +71,14 @@ TEST_P(ReferenceAnswers, HaveTheShapesTheConfigPromises) {
         {"layer0.gated", {n, inner}},
         {"layer0.feed_forward_out", {n, hidden}},
         {"final_norm", {n, hidden}},
+        {"exact.final_norm", {n, hidden}},
         {"logits", {n, setting("vocab_size")}},
         {"greedy_tokens", {50}},
         {"greedy_gaps", {50}},
     };
     for (std::int64_t i = 0; i < setting("num_hidden_layers"); ++i) {
-      expected["layer" + std::to_string(i) + ".output"] = {n, hidden};
+      const std::string output = "layer" + std::to_string(i) + ".output";
+      expected[output] = expected["exact." + output] = {n, hidden};
     }
 
     std::map<std::string, Shape> actual;

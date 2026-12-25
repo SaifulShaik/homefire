@@ -28,7 +28,7 @@ import tokenizers
 import torch
 import transformers
 from safetensors import safe_open
-from safetensors.torch import save_file
+from safetensors.torch import load_file, save_file
 from transformers.models.llama import modeling_llama
 
 transformers.utils.logging.disable_progress_bar()
@@ -38,6 +38,10 @@ GREEDY_TOKENS = 50
 # The engine's logits may be off by up to 0.001. If the two likeliest tokens were closer than twice that,
 # rounding alone could swap them, and a correct engine could fail.
 SMALLEST_FAIR_GAP = 0.002
+
+# How far the library may be from the exact result, compared with the largest number. Its rounding errors
+# stay well below this, and a mistake in the math is far above it.
+MOST_ROUNDING = 1e-4
 
 TEXT_PROMPTS = {
     "plain": "The capital of France is",
@@ -240,6 +244,61 @@ def forward_pass(model, ids):
     return {name: value[0].contiguous().clone() for name, value in kept.items()}
 
 
+def exact_outputs(config, weights, ids, cosines, sines):
+    """Work out every layer a second time, written out by hand and in double precision.
+
+    The library rounds every step to float32, even in a double precision model. After ten layers that adds
+    up to more than the engine may be off, so the engine is compared with these numbers there. The angles
+    are the library's own, rounding included, because the model was trained with them.
+    """
+    count, heads, shared_heads = len(ids), config["num_attention_heads"], config["num_key_value_heads"]
+    size = config["hidden_size"] // heads
+    cosines, sines = cosines.double(), sines.double()
+    future = torch.ones(count, count, dtype=torch.bool).triu(1)
+
+    def norm(rows, name):
+        return rows / (rows.pow(2).mean(-1, keepdim=True) + config["rms_norm_eps"]).sqrt() * weights[name + ".weight"]
+
+    def split(rows, parts):  # one block for each head, instead of one row for each token
+        return rows.view(count, parts, size).transpose(0, 1)
+
+    def rotate(part):
+        first, second = part.chunk(2, dim=-1)
+        return part * cosines + torch.cat([-second, first], dim=-1) * sines
+
+    outputs = {}
+    hidden = weights["model.embed_tokens.weight"][ids]
+    for i in range(config["num_hidden_layers"]):
+        layer = f"model.layers.{i}."
+
+        def multiply(rows, name):
+            return rows @ weights[f"{layer}{name}.weight"].T
+
+        rows = norm(hidden, layer + "input_layernorm")
+        query = rotate(split(multiply(rows, "self_attn.q_proj"), heads))
+        key = rotate(split(multiply(rows, "self_attn.k_proj"), shared_heads)).repeat_interleave(heads // shared_heads, 0)
+        value = split(multiply(rows, "self_attn.v_proj"), shared_heads).repeat_interleave(heads // shared_heads, 0)
+        scores = (query @ key.transpose(1, 2) / size**0.5).masked_fill(future, float("-inf"))
+        mixed = (scores.softmax(-1) @ value).transpose(0, 1).reshape(count, -1)
+        hidden = hidden + multiply(mixed, "self_attn.o_proj")
+
+        rows = norm(hidden, layer + "post_attention_layernorm")
+        gate = multiply(rows, "mlp.gate_proj")
+        hidden = hidden + multiply(gate * gate.sigmoid() * multiply(rows, "mlp.up_proj"), "mlp.down_proj")
+        outputs[f"exact.layer{i}.output"] = hidden
+    outputs["exact.final_norm"] = norm(hidden, "model.norm")
+    return {name: values.float() for name, values in outputs.items()}
+
+
+def refuse_more_than_rounding(name, answers):
+    """Make sure that the exact numbers are the library's own, only without its rounding errors."""
+    for step, exact in answers.items():
+        if step.startswith("exact."):
+            off = ((answers[step.removeprefix("exact.")] - exact).abs().max() / exact.abs().max()).item()
+            if not off <= MOST_ROUNDING:
+                sys.exit(f"Prompt '{name}': {step} is {off:.1e} away from the library, which is more than rounding.")
+
+
 def greedy_tokens(model, ids):
     """Pick the likeliest token 50 times. Never stops early, so every prompt gives the same amount to compare.
 
@@ -285,12 +344,15 @@ def describe_weights(path):
 def make_answers(folder, out):
     config = json.loads((folder / "config.json").read_text())
     model = load_model(folder)
+    weights = {name: values.double() for name, values in load_file(folder / "model.safetensors").items()}
     prompts = make_prompts(folder, config["vocab_size"])
     with torch.inference_mode():
         for name, prompt in prompts.items():
             ids = prompt["ids"]
             answers = {"token_ids": torch.tensor(ids), **forward_pass(model, ids), **greedy_tokens(model, ids)}
+            answers |= exact_outputs(config, weights, ids, answers["rope_cos"], answers["rope_sin"])
             refuse_near_ties(name, answers)
+            refuse_more_than_rounding(name, answers)
             save_file(answers, out / f"{name}.safetensors")
             prompt["crc32"] = {array: checksum(values) for array, values in sorted(answers.items())}
     inputs = [p for p in ("config.json", "model.safetensors", "tokenizer.json") if (folder / p).exists()]

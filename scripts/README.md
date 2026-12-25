@@ -18,7 +18,7 @@ python3 -m venv .venv
 .venv/bin/python scripts/make_reference.py models/SmolLM2-135M-Instruct
 ```
 
-This writes about 125 MB to `models/SmolLM2-135M-Instruct/reference/`. To confirm they are repeatable, make them all again and compare every byte with the saved ones:
+This writes about 160 MB to `models/SmolLM2-135M-Instruct/reference/`. To confirm they are repeatable, make them all again and compare every byte with the saved ones:
 
 ```bash
 .venv/bin/python scripts/make_reference.py models/SmolLM2-135M-Instruct --check
@@ -72,5 +72,8 @@ They only need remaking when a script changes:
 | `layer0.feed_forward_out` | The feed-forward step's result |
 | `layer0.output`, `layer1.output`, ... | The output of every layer |
 | `final_norm`, `logits` | The last RMSNorm and the score of every possible next token |
+| `exact.layer0.output`, ..., `exact.final_norm` | The same outputs, worked out in double precision |
 | `greedy_tokens` | The likeliest token, chosen 50 times in a row |
 | `greedy_gaps` | How far ahead of the runner-up each of those was |
+
+The library rounds every step to float32. After ten layers that adds up to more than the engine is allowed to be off. So the script also works out every layer by hand in double precision, and the engine's layers are compared with these exact results. The script stops if the two ever differ by more than rounding can explain. The final scores are compared with the library's own.

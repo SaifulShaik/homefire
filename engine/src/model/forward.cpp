@@ -113,4 +113,24 @@ Matrix run_layer(const ModelConfig& config, const Layer& layer, const Rotation& 
   return output;
 }
 
+Matrix forward(const Model& model, std::span<const TokenId> tokens, const StepObserver& observer) {
+  Matrix hidden = embed(model, tokens);
+  show(observer, "embeddings", hidden);
+  const Rotation rotation(model.config, 0, tokens.size());
+  for (std::size_t i = 0; i < model.layers.size(); ++i) {
+    StepObserver layer_observer;
+    if (observer) {
+      layer_observer = [&](std::string_view step, std::span<const float> values) {
+        observer(std::format("layer{}.{}", i, step), values);
+      };
+    }
+    hidden = run_layer(model.config, model.layers[i], rotation, hidden, layer_observer);
+  }
+  hidden = cpu::rms_norm(hidden, model.final_norm, static_cast<float>(model.config.rms_norm_eps));
+  show(observer, "final_norm", hidden);
+  Matrix scores = cpu::multiply(model.output(), hidden);
+  show(observer, "logits", scores);
+  return scores;
+}
+
 }  // namespace homefire

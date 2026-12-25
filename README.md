@@ -2,7 +2,7 @@
 
 Homefire will be a private AI chat app that runs entirely on your own computer: open it, pick a model and start chatting. The engine that runs the model is being written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** It can download a model, read its weights and turn text into the numbers the model works with. It can't chat yet.
+**Status: early.** It can download a model and run it on a text, which gives a score for every word that could come next. It can't chat yet.
 
 ## Build it on a Mac
 

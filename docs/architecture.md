@@ -8,7 +8,7 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far the engine can download a model, read it, turn text into tokens and run one layer of the model on them. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
+So far the engine can download a model, read it, turn text into tokens and run the whole model on them. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
 
 ## From Hugging Face to memory
 
@@ -24,9 +24,17 @@ So far the engine can download a model, read it, turn text into tokens and run o
 
 A tokenizer or chat format with rules that Homefire doesn't know is refused.
 
+## From tokens to scores
+
+1. **Embeddings.** Every token starts as a row of numbers from a table that the model learned.
+2. **Layers.** The rows go through all layers in turn, 30 of them in the smallest model.
+3. **Scores.** The last rows are scaled to a common size once more and multiplied by the output weights. Smaller models use the embedding table for this a second time. The result is a score for each of the 49,152 tokens, and the highest one belongs to the likeliest next token.
+
+The tests compare every step with Python. For SmolLM2-135M-Instruct, the scores are at most 0.0003 away from those of the `transformers` library, while they themselves reach 25. The likeliest next token is the same at all 414 positions of the nine test prompts.
+
 ## Inside one layer
 
-Every token starts as a row of numbers from the embedding table. A layer reads these rows and adds what it finds to them, in two steps:
+A layer reads the rows and adds what it finds to them, in two steps:
 
 1. **Attention** lets a token gather information from itself and the tokens before it. Each token gets a query, a key and a value. Its query is compared with the keys, and the better one fits, the more of that token's value is taken over. Queries and keys are first rotated by angles that depend on their position, which is how the model knows the order of the words. Several query heads can share one key/value head.
 2. **Feed-forward** then works on each token by itself. It blows the row up to a longer one, lets a gate decide how much of each number gets through, and shrinks it again.
