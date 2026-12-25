@@ -81,6 +81,7 @@ add_library(homefire_engine STATIC
   src/server/chat_store.cpp
   src/server/chats.cpp
   src/server/completions.cpp
+  src/server/dashboard.cpp
   src/server/http.cpp
   src/server/models.cpp
   src/server/request.cpp

@@ -111,6 +111,7 @@ void Server::add_routes() {
   add_completions(server, engine_, http_->open_answers);
   add_models(server, engine_, http_->downloader);
   add_chats(server, http_->chats);
+  add_dashboard(server, engine_);
 
   server.set_exception_handler([](const httplib::Request&, httplib::Response& response, std::exception_ptr problem) {
     try {

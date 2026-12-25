@@ -22,6 +22,7 @@ set_tests_properties(explains_a_wrong_option PROPERTIES PASS_REGULAR_EXPRESSION 
 add_executable(homefire_tests
   chats_test.cpp
   config_test.cpp
+  dashboard_test.cpp
   download_test.cpp
   files_test.cpp
   forward_test.cpp
