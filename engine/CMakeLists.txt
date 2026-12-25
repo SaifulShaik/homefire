@@ -18,7 +18,11 @@ FetchContent_Declare(json
   URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
   URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
   SYSTEM)
-FetchContent_MakeAvailable(json)
+FetchContent_Declare(cli11
+  URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.7.2.tar.gz
+  URL_HASH SHA256=46eef3101da70852ec7af026e09d485ccee81813331c8c6052d39344443b83da
+  SYSTEM)
+FetchContent_MakeAvailable(json cli11)
 if(HOMEFIRE_BUILD_TESTS)
   set(BUILD_GMOCK OFF)
   set(INSTALL_GTEST OFF)
@@ -26,8 +30,20 @@ if(HOMEFIRE_BUILD_TESTS)
     URL https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
     URL_HASH SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
     SYSTEM)
-  FetchContent_MakeAvailable(googletest)
+  # Only plain HTTP on this computer is needed, so it shouldn't pick up extra libraries it happens to find.
+  foreach(extra OPENSSL ZLIB BROTLI ZSTD)
+    set(HTTPLIB_USE_${extra}_IF_AVAILABLE OFF)
+  endforeach()
+  set(HTTPLIB_INSTALL OFF)
+  FetchContent_Declare(httplib
+    URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.72.0.tar.gz
+    URL_HASH SHA256=9de44ef21c61ed0ab09d2f3d3ee31fb3d51b7c2926c6da4623f409df8ba2f510
+    SYSTEM)
+  FetchContent_MakeAvailable(googletest httplib)
 endif()
+
+# Part of macOS. Linux systems have it as a package, such as libcurl4-openssl-dev.
+find_package(CURL 7.85 REQUIRED)
 
 if(MSVC)
   add_compile_options(/W4)
@@ -38,20 +54,24 @@ endif()
 # Everything except main() lives in a library, so tests link the same code the program runs.
 add_library(homefire_engine STATIC
   src/core/config.cpp
+  src/core/paths.cpp
+  src/core/sha256.cpp
   src/core/tensor.cpp
   src/core/version.cpp
+  src/loader/catalog.cpp
+  src/loader/download.cpp
   src/loader/mapped_file.cpp
   src/loader/model_files.cpp
   src/loader/safetensors.cpp)
 target_include_directories(homefire_engine PUBLIC include)
-target_link_libraries(homefire_engine PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(homefire_engine PRIVATE CURL::libcurl nlohmann_json::nlohmann_json)
 
 # Set on this one file so that a new version number doesn't rebuild the whole engine.
 set_source_files_properties(src/core/version.cpp PROPERTIES
   COMPILE_DEFINITIONS "HOMEFIRE_VERSION=\"${PROJECT_VERSION}\"")
 
-add_executable(homefire src/cli/main.cpp)
-target_link_libraries(homefire PRIVATE homefire_engine)
+add_executable(homefire src/cli/download_command.cpp src/cli/main.cpp)
+target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11)
 
 if(HOMEFIRE_BUILD_TESTS)
   enable_testing()

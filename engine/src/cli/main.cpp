@@ -1,13 +1,33 @@
+#include "cli/commands.h"
+#include "core/error.h"
 #include "core/version.h"
 
+#include <CLI/CLI.hpp>
+
+#include <exception>
+#include <format>
+#include <functional>
 #include <iostream>
-#include <string_view>
 
 int main(int argc, char** argv) {
-  if (argc > 1 && std::string_view(argv[1]) != "--version") {
-    std::cerr << "homefire: unknown option '" << argv[1] << "'. Try: homefire --version\n";
-    return 2;
+  CLI::App app("Homefire runs AI chat models on your own computer.", "homefire");
+  app.set_version_flag("--version", std::format("homefire {}", homefire::version()));
+  app.require_subcommand(1);
+
+  std::function<int()> run;
+  homefire::add_download_command(app, run);
+
+  if (argc == 1) {
+    std::cout << app.help();
+    return 0;
   }
-  std::cout << "homefire " << homefire::version() << '\n';
-  return 0;
+  CLI11_PARSE(app, argc, argv);
+  try {
+    return run();
+  } catch (const homefire::Error& problem) {
+    std::cerr << "homefire: " << problem.what() << '\n';
+  } catch (const std::exception& problem) {
+    std::cerr << "homefire: something unexpected went wrong: " << problem.what() << '\n';
+  }
+  return 1;
 }

@@ -1,0 +1,32 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+namespace homefire {
+
+struct ModelFile {
+  std::string_view name;
+  std::uint64_t size;
+  std::string_view sha256;
+};
+
+// A model Homefire can download. The revision, sizes and checksums are fixed, so everyone gets exactly
+// the files Homefire was tested with, and a damaged or altered file is always noticed.
+struct KnownModel {
+  std::string_view name;
+  std::string_view repository;  // on Hugging Face
+  std::string_view revision;
+  std::span<const ModelFile> files;
+
+  std::uint64_t size() const;  // of all its files together
+};
+
+std::span<const KnownModel> known_models();
+
+// Finds a model by name, with or without its owner's name in front. Throws Error, listing the choices,
+// if there is no such model.
+const KnownModel& find_known_model(std::string_view name);
+
+}  // namespace homefire

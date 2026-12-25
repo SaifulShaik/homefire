@@ -1,6 +1,7 @@
 #include "loader/safetensors.h"
 
 #include "core/error.h"
+#include "support/temporary.h"
 
 #include <gtest/gtest.h>
 
@@ -112,7 +113,7 @@ TEST(Safetensors, NeverCrashesOnDamage) {
 }
 
 TEST(Safetensors, NamesTheFileAndTheRemedy) {
-  const auto path = std::filesystem::path(::testing::TempDir()) / "homefire-damaged.safetensors";
+  const auto path = temporary_path("damaged.safetensors");
   std::ofstream(path, std::ios::binary) << "nothing useful";
   try {
     SafetensorsFile file(path);

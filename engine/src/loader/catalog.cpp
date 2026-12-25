@@ -1,0 +1,64 @@
+#include "loader/catalog.h"
+
+#include "core/error.h"
+
+#include <format>
+#include <numeric>
+#include <string>
+
+namespace homefire {
+namespace {
+
+// All three models use the same two tokenizer files.
+constexpr ModelFile tokenizer = {"tokenizer.json", 2104556,
+                                 "9ca9acddb6525a194ec8ac7a87f24fbba7232a9a15ffa1af0c1224fcd888e47c"};
+constexpr ModelFile tokenizer_config = {"tokenizer_config.json", 3764,
+                                        "4ec77d44f62efeb38d7e044a1db318f6a939438425312dfa333b8382dbad98df"};
+
+constexpr ModelFile smollm2_135m[] = {
+    {"config.json", 861, "8eb740e8bbe4cff95ea7b4588d17a2432deb16e8075bc5828ff7ba9be94d982a"},
+    tokenizer,
+    tokenizer_config,
+    {"model.safetensors", 269060552, "5af571cbf074e6d21a03528d2330792e532ca608f24ac70a143f6b369968ab8c"},
+};
+constexpr ModelFile smollm2_360m[] = {
+    {"config.json", 846, "224f72354f10d617a359cc82ad15a3c96e866b9b2ffadb81997eeea9e88e22ee"},
+    tokenizer,
+    tokenizer_config,
+    {"model.safetensors", 723674912, "e6bffe7435d7ddc10fd3b9a9efd429dafbacb1cb17015fb5562664e7532bf86e"},
+};
+constexpr ModelFile smollm2_1_7b[] = {
+    {"config.json", 908, "994f50b16abb4ae00880baefe03c10260b5bd608d2bf586f7056ca05a534feea"},
+    tokenizer,
+    tokenizer_config,
+    {"model.safetensors", 3422777952, "f55217be716b6a997b97b9d8d7eb6fad02e00858f5010ec24f64603c3a98a0e8"},
+};
+
+constexpr KnownModel models[] = {
+    {"SmolLM2-135M-Instruct", "HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac",
+     smollm2_135m},
+    {"SmolLM2-360M-Instruct", "HuggingFaceTB/SmolLM2-360M-Instruct", "a10cc1512eabd3dde888204e902eca88bddb4951",
+     smollm2_360m},
+    {"SmolLM2-1.7B-Instruct", "HuggingFaceTB/SmolLM2-1.7B-Instruct", "31b70e2e869a7173562077fd711b654946d38674",
+     smollm2_1_7b},
+};
+
+}  // namespace
+
+std::uint64_t KnownModel::size() const {
+  return std::accumulate(files.begin(), files.end(), std::uint64_t{0},
+                         [](std::uint64_t sum, const ModelFile& file) { return sum + file.size; });
+}
+
+std::span<const KnownModel> known_models() { return models; }
+
+const KnownModel& find_known_model(std::string_view name) {
+  std::string choices;
+  for (const KnownModel& model : models) {
+    if (name == model.name || name == model.repository) return model;
+    choices += std::format("\n  {}", model.name);
+  }
+  throw Error(std::format("There is no model called \"{}\". Homefire can download:{}", name, choices));
+}
+
+}  // namespace homefire
