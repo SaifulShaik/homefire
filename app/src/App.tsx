@@ -154,7 +154,8 @@ export function App() {
   // Next to something to read, the sky moves to the side, or behind it if the window isn't wide enough.
   const isReading = chat !== null || page !== null;
   return (
-    <div className="relative isolate flex h-dvh overflow-hidden">
+    // `clip`, because the browser itself can still scroll what is only `hidden`.
+    <div className="relative isolate flex h-dvh overflow-clip">
       <Sky ref={sky} state={state} open={chat} near={near} onNear={setNear} onIdea={pickIdea} theme={theme} room={room} quiet={[aside, reading]} />
       <Horizon warmth={warmth} />
       <Sidebar ref={aside} state={state} open={chat} page={page} isShown={showsList} hasIdeas={!isFirst} onNew={startNew} onPick={closeDrawer} onNear={setNear} onProblem={setProblem} />

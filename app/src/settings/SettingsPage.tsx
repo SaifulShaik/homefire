@@ -66,7 +66,7 @@ export function SettingsPage({ choice, onChoose, back, notice }: Props) {
           <p className="text-[14.5px]/[1.5] text-soft @min-[36rem]:col-start-1">Night is the starry sky, day is a printed star map, and the third one goes along with your computer.</p>
           <div className="flex rounded-xl bg-panel p-1 inset-ring-[1.5px] inset-ring-line @min-[36rem]:col-start-2 @min-[36rem]:row-span-2 @min-[36rem]:row-start-1 @min-[36rem]:self-center">
             {([['dark', 'Night', 'moon'], ['light', 'Day', 'sun'], ['system', 'Computer', 'system']] as const).map(([value, name, icon]) => (
-              <label key={value} className="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[14.5px] font-semibold text-soft hover:text-ink has-checked:bg-lamp has-checked:text-on-lamp has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
+              <label key={value} className="relative flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-[14.5px] font-semibold text-soft hover:text-ink has-checked:bg-lamp has-checked:text-on-lamp has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus">
                 <input type="radio" name="look" value={value} checked={choice === value} onChange={() => { setBefore(null); onChoose(value); }} className="sr-only" />
                 <Icon name={icon} />{name}
               </label>

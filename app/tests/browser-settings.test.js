@@ -95,6 +95,7 @@ appTest('day, night, or like the computer', async () => {
   const choose = (name) => app.page.click(name, { role: 'label' });
   await choose('Day');
   assert.equal(await theme(), 'light');
+  assert.equal(await app.page.run(() => document.querySelector('header').getBoundingClientRect().top), 0, 'only the page scrolls, never the whole app');
   await choose('Computer');
   await app.page.look({ width: 1280, height: 800, scheme: 'dark' });
   await until(async () => await theme() === 'dark', 'the night');
