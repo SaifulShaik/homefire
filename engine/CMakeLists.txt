@@ -1,5 +1,7 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.25)
 project(homefire VERSION 0.1.0 LANGUAGES CXX)
+
+option(HOMEFIRE_BUILD_TESTS "Build the tests" ON)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,6 +10,23 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # An unoptimised engine is many times slower, so nobody should build one by accident.
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# Libraries come before the warning flags below, so those flags only judge our own code.
+include(FetchContent)
+FetchContent_Declare(json
+  URL https://github.com/nlohmann/json/releases/download/v3.12.0/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+  SYSTEM)
+FetchContent_MakeAvailable(json)
+if(HOMEFIRE_BUILD_TESTS)
+  set(BUILD_GMOCK OFF)
+  set(INSTALL_GTEST OFF)
+  FetchContent_Declare(googletest
+    URL https://github.com/google/googletest/releases/download/v1.18.0/googletest-1.18.0.tar.gz
+    URL_HASH SHA256=6e3191c1455468b3fc35a417fb565c1c5071aee1b7e7f85e30cf48a98d37d8b5
+    SYSTEM)
+  FetchContent_MakeAvailable(googletest)
 endif()
 
 if(MSVC)
@@ -27,9 +46,7 @@ set_source_files_properties(src/core/version.cpp PROPERTIES
 add_executable(homefire src/cli/main.cpp)
 target_link_libraries(homefire PRIVATE homefire_engine)
 
-enable_testing()
-add_test(NAME prints_version COMMAND homefire --version)
-set_tests_properties(prints_version PROPERTIES
-  PASS_REGULAR_EXPRESSION "^homefire ${PROJECT_VERSION}\n$")
-add_test(NAME refuses_unknown_option COMMAND homefire --nonsense)
-set_tests_properties(refuses_unknown_option PROPERTIES WILL_FAIL TRUE)
+if(HOMEFIRE_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
