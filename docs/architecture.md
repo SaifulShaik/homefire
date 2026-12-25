@@ -82,10 +82,12 @@ The app is a web page that the server sends, so it comes from the same address a
 
 - **State.** [`chats.ts`](../app/src/chat/chats.ts) holds all chats and does everything that can happen to them. The page only draws what is in there. A question is saved before the model gets it, and an answer when it ends. If saving fails, the app says so and keeps the text until it works.
 - **The engine.** The page asks `/health` every few seconds. When the engine stops, it says so, and when the engine is back, it goes on by itself: it loads the model that was used last and saves what couldn't be saved.
+- **Models.** The page for them asks `/api/models` what is there, and more often while a download runs. The first start shows the same list, so there is only one way to get a model.
+- **Settings.** The browser keeps them, not the chats. They are sent with every question, so a change counts from the next answer on, in old chats too. Only a chat that has instructions of its own keeps those. What the browser remembers is checked before it is used, and anything that makes no sense is replaced by the usual value.
 - **Answers as text.** A model can write anything, also HTML that tries to run a program in the page. So [`markdown.ts`](../app/src/chat/markdown.ts) turns an answer into plain data such as "a heading with this text", and the page draws that. Nothing a model writes ever becomes HTML. Links only work if they lead to a website or an email address, and pictures become links, because loading one would tell its website that you are reading this. As a second lock, the server tells the browser to run only the app's own files.
 - **Long chats.** The app lets the engine leave out the oldest messages, and draws a line where the model's view of the chat begins.
 
-The look is called "One sky". Every message is a star and every chat a constellation. Chats about the same subject are linked, and the prompt box stands on a planet's horizon, which glows while the engine works. Nothing in the sky is made up: each star, link and light stands for something in the chats.
+The look is called "One sky". Every message is a star and every chat a constellation. Chats about the same subject are linked, and the prompt box stands on a planet's horizon, which glows while the engine works. Nothing in the sky is made up: each star, link and light stands for something in the chats. The models are stars too, and a larger file is a larger star.
 
 - [`world.ts`](../app/src/sky/world.ts) decides what the sky looks like: the shape of each constellation, which chats share a subject, and where everything goes. The links come from comparing the words of the chats in the page itself, without asking the model, so they can miss something or link too much.
 - [`painter.ts`](../app/src/sky/painter.ts) draws it on a canvas. It draws often only while something flies, and rarely otherwise, so that the computer's time goes to the engine.
@@ -93,7 +95,7 @@ The look is called "One sky". Every message is a star and every chat a constella
 
 For people who have asked their computer for less motion, the sky stands still.
 
-The app's tests use it like a person would: they start the real engine with a tiny model, open the page in the Chrome on this computer, and type, click and press keys. A small server in between can slow the engine down or cut an answer off, to see what the app does then. They also measure the contrast of every text, by day and by night, in a wide and a narrow window. For that they take a picture of the page without its letters and compare each text with what is really behind it, stars included.
+The app's tests use it like a person would: they start the real engine with a tiny model, open the page in the Chrome on this computer, and type, click and press keys. A small server in between can slow the engine down or cut an answer off, to see what the app does then. Another one stands in for Hugging Face, so that downloads can be slow, paused or refused without the internet. They also measure the contrast of every text, by day and by night, in a wide and a narrow window. For that they take a picture of the page without its letters and compare each text with what is really behind it, stars included.
 
 ## Engine folders
 
@@ -118,7 +120,7 @@ The app's tests use it like a person would: they start the real engine with a ti
 | Folder | What belongs there |
 |---|---|
 | `engine/tests/` | C++ tests, and the tiny models they use |
-| `app/src/` | Chat, sidebar and what they share. Settings and dashboard come later |
+| `app/src/` | Chat, sky, sidebar, models, settings and what they share. The dashboard comes later |
 | `app/tests/` | The app's tests, with the real engine and a real browser |
 | `app/src-tauri/` | The desktop window |
 | `scripts/` | Python checks against the `transformers` library, and benchmarks |

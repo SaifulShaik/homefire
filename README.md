@@ -2,7 +2,7 @@
 
 Homefire is a private AI chat app that runs entirely on your own computer. The engine that runs the model is written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** You can chat in the app or in the terminal. Settings, a page to download models and a live view of the engine are still missing from the app.
+**Status: early.** You can chat in the app or in the terminal. A live view of the engine is still missing, and the largest model needs more memory than many computers have.
 
 ## Build it on a Mac
 
@@ -35,33 +35,32 @@ Homefire is a private AI chat app that runs entirely on your own computer. The e
    npm --prefix app test
    ```
 
-## Download a model
-
-```bash
-./build/homefire download SmolLM2-135M-Instruct
-```
-
-The model goes into `~/Library/Application Support/Homefire/models`. You can stop at any time with Ctrl-C, and the same command continues from there.
-
-| Model | Download | Meant for |
-|---|---|---|
-| [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | 271 MB | Development and tests. Fast, but its answers are poor |
-| [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) | 726 MB | Computers with little memory |
-| [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | Real chatting |
-
-All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository.
-
 ## Chat in the app
 
 ```bash
 ./build/homefire serve --open
 ```
 
-This starts the engine and opens the app in your browser, at `http://127.0.0.1:4663`. It loads the model you used last, or the largest one that fits into your memory. Press Ctrl-C in the terminal to stop it.
+This starts the engine and opens the app in your browser, at `http://127.0.0.1:4663`. Press Ctrl-C in the terminal to stop it.
 
-Every chat is a constellation, and every message in it is a star. Chats about the same subject are linked. On the start page you can drag and zoom this sky, and click a constellation to open its chat. The list on the left leads to the same chats. The app starts at night, and the sun at the top right switches to day.
+The first time, the app offers you a model to download. After that it loads the model you used last, or the largest one that fits into your memory. A model is downloaded once, and then no internet is needed.
+
+| Model | Download | Memory | Meant for |
+|---|---|---|---|
+| [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | 271 MB | 0.5 GB | Development and tests. Fast, but its answers are poor |
+| [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) | 726 MB | 1.3 GB | Computers with little memory |
+| [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | 6.4 GB | Real chatting |
+
+All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository. On your computer they are in `~/Library/Application Support/Homefire/models`.
+
+Every chat is a constellation, and every message in it is a star. Chats about the same subject are linked. On the start page you can drag and zoom this sky, and click a constellation to open its chat. The list on the left leads to the same chats.
 
 Your chats are saved on this computer, in `~/Library/Application Support/Homefire/chats`, and nowhere else. If a chat gets too long for the model, the app leaves out the oldest messages and tells you.
+
+At the bottom left are two more pages:
+
+- **Models** shows what each model needs and whether it fits your computer. You can download, use and delete them there. A download can be paused, and goes on from the same place.
+- **Settings** has your own instructions for the model, how adventurous its answers are, how long they can get, and day or night. Each setting explains itself, and all of them can be reset.
 
 Before the first word appears, the model has to read the whole chat. For now that takes about one second for every 125 tokens on a MacBook with an M2 chip.
 
@@ -79,7 +78,7 @@ The capital of France is Paris. It is a city known for its historical landmarks,
 44 tokens at 86.0 per second, the first one after 0.30 s. The prompt has 37 tokens. --seed 7 gives this answer again.
 ```
 
-This is the smallest model, so expect wrong and odd answers. `./build/homefire chat --help` lists the settings, such as the temperature and the longest answer.
+This is the smallest model, so expect wrong and odd answers. If it isn't on your computer yet, `./build/homefire download SmolLM2-135M-Instruct` gets it. `./build/homefire chat --help` lists the settings, such as the temperature and the longest answer.
 
 The engine keeps every weight as a 32-bit number for now. That way the 1.7B model takes up 6.4 GB of memory, which is too much for a computer with 8 GB, so Homefire refuses to load it there. This will change once the engine can use smaller numbers.
 
