@@ -2,7 +2,7 @@
 
 Homefire will be a private AI chat app that runs entirely on your own computer: open it, pick a model and start chatting. The engine that runs the model is being written from scratch in C++20, with no inference library underneath.
 
-**Status: just started.** The engine program builds and prints its version. It can't load a model or chat yet.
+**Status: early.** It can download a model, check every file and read the weights. It can't chat yet.
 
 ## Build it on a Mac
 
@@ -13,7 +13,7 @@ Homefire will be a private AI chat app that runs entirely on your own computer: 
    brew install cmake ninja
    ```
 
-2. Build the engine and run it. The first time, this also downloads two small libraries it uses, nlohmann/json and GoogleTest.
+2. Build the engine and run it. The first time, this also downloads the small libraries it uses: nlohmann/json and CLI11, plus GoogleTest and cpp-httplib for the tests.
 
    ```bash
    cmake -S engine -B build -G Ninja
@@ -27,9 +27,21 @@ Homefire will be a private AI chat app that runs entirely on your own computer: 
    ctest --test-dir build --output-on-failure
    ```
 
-## Models
+## Download a model
 
-Homefire is being built for three models from Hugging Face, all under the Apache 2.0 license: [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct), [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) and [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct). Their files are never stored in this repository.
+```bash
+./build/homefire download SmolLM2-135M-Instruct
+```
+
+The model goes into `~/Library/Application Support/Homefire/models`. You can stop at any time with Ctrl-C, and the same command continues from there.
+
+| Model | Download | Meant for |
+|---|---|---|
+| [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | 271 MB | Development and tests. Fast, but its answers are poor |
+| [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) | 726 MB | Computers with little memory |
+| [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | Real chatting |
+
+All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository.
 
 ## More
 

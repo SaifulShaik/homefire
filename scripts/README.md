@@ -4,12 +4,12 @@ Homefire's engine is checked against Hugging Face's `transformers` library: the 
 
 ## Set up once
 
-Run these from the project's main folder. The last one downloads the smallest SmolLM2 model (270 MB), pinned to one revision so that everyone compares against the same files.
+Build the engine first, as the [main README](../README.md) describes. Then run these from the project's main folder. The last one downloads the smallest SmolLM2 model (271 MB), always the same version, so everyone compares against the same files.
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r scripts/requirements.txt
-.venv/bin/hf download HuggingFaceTB/SmolLM2-135M-Instruct config.json generation_config.json special_tokens_map.json tokenizer.json tokenizer_config.json model.safetensors --revision 12fd25f77366fa6b3b4b768ec3050bf629380bac --local-dir models/SmolLM2-135M-Instruct
+./build/homefire download SmolLM2-135M-Instruct --folder models
 ```
 
 ## Make the answers

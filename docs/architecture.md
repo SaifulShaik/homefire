@@ -8,7 +8,13 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far there is the program, which prints its version, and a set of [known-correct answers](../scripts/README.md) to check the engine against. The rest of this page says where each part will go.
+So far the engine can download a model and read it. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
+
+## From Hugging Face to memory
+
+1. **Download.** `homefire download` fetches four files. The exact version, size and SHA-256 checksum of each one are part of the program, in [`catalog.cpp`](../engine/src/loader/catalog.cpp), so everyone gets the same files and a damaged one is always noticed. A file is saved with `.part` at the end of its name, which is also what lets a later run continue it. It gets its real name only once its checksum is right.
+2. **Settings.** Every size comes from the model's `config.json`. A model that the engine would run wrongly is refused, and the message says why.
+3. **Weights.** `model.safetensors` is memory-mapped: the system reads a part of the file when it is first used, so opening even a large model is instant. Before anything is used, every position and size in the file's header is checked against the file's real length, so a damaged file gives an error and not a crash.
 
 ## Engine folders
 
@@ -16,8 +22,8 @@ So far there is the program, which prints its version, and a set of [known-corre
 
 | Folder | What belongs there |
 |---|---|
-| `core/` | Settings, tensors, errors and threads |
-| `loader/` | Reading safetensors model files |
+| `core/` | Settings, tensors, checksums, errors and threads |
+| `loader/` | Downloading models and reading their files |
 | `tokenizer/` | Turning text into tokens and back, and the chat format |
 | `cpu/` | Math on the CPU |
 | `gpu/` | Math on the GPU |
