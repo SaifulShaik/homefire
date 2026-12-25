@@ -1,7 +1,9 @@
 #include "server/server.h"
 
 #include "core/error.h"
+#include "core/paths.h"
 #include "core/version.h"
+#include "server/chat_store.h"
 #include "server/endpoints.h"
 
 #include <sys/socket.h>
@@ -62,6 +64,7 @@ struct Server::Http {
   explicit Http(DownloadOptions downloads) : downloader(std::move(downloads)) {}
 
   std::atomic<int> open_answers = 0;
+  ChatStore chats{user_data_folder() / "chats"};
   Downloader downloader;
   httplib::Server server;
 };
@@ -107,6 +110,7 @@ void Server::add_routes() {
   });
   add_completions(server, engine_, http_->open_answers);
   add_models(server, engine_, http_->downloader);
+  add_chats(server, http_->chats);
 
   server.set_exception_handler([](const httplib::Request&, httplib::Response& response, std::exception_ptr problem) {
     try {

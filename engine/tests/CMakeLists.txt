@@ -20,6 +20,7 @@ add_test(NAME explains_a_wrong_option COMMAND homefire chat --model ${CMAKE_CURR
 set_tests_properties(explains_a_wrong_option PROPERTIES PASS_REGULAR_EXPRESSION "homefire: The temperature must be between 0 and 2")
 
 add_executable(homefire_tests
+  chats_test.cpp
   config_test.cpp
   download_test.cpp
   files_test.cpp
