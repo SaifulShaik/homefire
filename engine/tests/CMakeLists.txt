@@ -19,6 +19,12 @@ add_test(NAME explains_a_wrong_option COMMAND homefire chat --model ${CMAKE_CURR
   --temperature 5 "is 42")
 set_tests_properties(explains_a_wrong_option PROPERTIES PASS_REGULAR_EXPRESSION "homefire: The temperature must be between 0 and 2")
 
+add_test(NAME measures_speed COMMAND homefire measure --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied
+  --read 40 --write 4 --rounds 2 --threads 2)
+set_tests_properties(measures_speed PROPERTIES PASS_REGULAR_EXPRESSION "Reading +[0-9.]+ tokens per second.*Writing +[0-9.]+ tokens.*Multiplying with the weights +[0-9.]+%")
+add_test(NAME refuses_no_threads_at_all COMMAND homefire measure --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --threads 0)
+set_tests_properties(refuses_no_threads_at_all PROPERTIES WILL_FAIL TRUE)
+
 add_executable(homefire_tests
   chats_test.cpp
   config_test.cpp
@@ -39,6 +45,7 @@ add_executable(homefire_tests
   tensor_test.cpp
   text_stream_test.cpp
   tokenizer_test.cpp
+  workers_test.cpp
   support/reference.cpp)
 target_include_directories(homefire_tests PRIVATE .)
 target_link_libraries(homefire_tests PRIVATE

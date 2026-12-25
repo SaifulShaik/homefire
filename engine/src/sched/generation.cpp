@@ -7,12 +7,6 @@
 #include <utility>
 
 namespace homefire {
-namespace {
-
-// A long prompt is read in parts of this many tokens, so that it is possible to stop in between.
-constexpr std::size_t prompt_part = 32;
-
-}  // namespace
 
 Generation::Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, GenerationOptions options)
     : loaded_(loaded),

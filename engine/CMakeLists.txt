@@ -62,6 +62,7 @@ add_library(homefire_engine STATIC
   src/core/tensor.cpp
   src/core/utf8.cpp
   src/core/version.cpp
+  src/core/workers.cpp
   src/cpu/math.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
@@ -104,9 +105,11 @@ add_executable(homefire
   src/cli/chat_command.cpp
   src/cli/download_command.cpp
   src/cli/main.cpp
+  src/cli/measure_command.cpp
   src/cli/serve_command.cpp
+  src/cli/threads_option.cpp
   src/cli/tokens_command.cpp)
-target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11)
+target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11 nlohmann_json::nlohmann_json)
 
 if(HOMEFIRE_BUILD_TESTS)
   enable_testing()

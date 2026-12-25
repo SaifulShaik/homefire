@@ -19,6 +19,7 @@ int main(int argc, char** argv) {
   homefire::add_chat_command(app, run);
   homefire::add_serve_command(app, run);
   homefire::add_tokens_command(app, run);
+  homefire::add_measure_command(app, run);
 
   if (argc == 1) {
     std::cout << app.help();

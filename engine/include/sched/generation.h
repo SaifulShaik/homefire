@@ -15,6 +15,9 @@
 
 namespace homefire {
 
+// A long prompt is read in parts of this many tokens, so that it is possible to stop in between.
+constexpr std::size_t prompt_part = 32;
+
 struct GenerationOptions {
   SamplingOptions sampling;
   std::size_t max_tokens = 512;           // the answer is cut off after this many

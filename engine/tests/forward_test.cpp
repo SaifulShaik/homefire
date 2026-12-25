@@ -1,6 +1,7 @@
 #include "model/forward.h"
 
 #include "core/error.h"
+#include "core/workers.h"
 #include "support/models.h"
 #include "support/reference.h"
 
@@ -168,6 +169,35 @@ TEST_P(ForwardPassInParts, GivesExactlyTheSameResult) {
   }
 }
 
+class ForwardPassWithThreads : public ModelTest {
+ protected:
+  void TearDown() override { set_worker_count(usual_worker_count()); }
+};
+
+// Also down to the last bit: how many processor cores share the work must never change an answer.
+TEST_P(ForwardPassWithThreads, GivesExactlyTheSameResult) {
+  const Model model{ModelFiles(folder())};
+  const auto ids = read_arrays(answers() / "long.safetensors").at("token_ids").ints;
+  const std::vector<TokenId> text(ids.begin(), ids.end());
+  std::vector<float> expected, expected_scores;
+  for (const std::size_t threads : {1, 2, 3, 4, 8, 13}) {
+    set_worker_count(threads);
+    ASSERT_EQ(workers().count(), threads);
+    KeyValueCache cache(model.config);
+    cpu::Matrix rows = forward(model, std::span(text).first(text.size() - 1), cache);
+    rows.append(forward(model, std::span(text).last(1), cache));
+    const std::vector<float> scores = score(model, rows.row(rows.rows - 1));
+    if (threads == 1) {
+      expected = rows.values;
+      expected_scores = scores;
+    }
+    EXPECT_EQ(rows.values, expected) << threads << " threads";
+    EXPECT_EQ(scores, expected_scores) << threads << " threads";
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPassWithThreads, tiny_models);
+INSTANTIATE_TEST_SUITE_P(NeedsDownload, ForwardPassWithThreads, downloaded_models);
 INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPass, tiny_prompts);
 INSTANTIATE_TEST_SUITE_P(NeedsDownload, ForwardPass, downloaded_prompts);
 INSTANTIATE_TEST_SUITE_P(Tiny, ForwardPassOfModel, tiny_models);

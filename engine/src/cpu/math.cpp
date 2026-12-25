@@ -1,5 +1,7 @@
 #include "cpu/math.h"
 
+#include "core/workers.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -29,13 +31,15 @@ float dot(std::span<const float> a, std::span<const float> b) {
 
 Matrix multiply(const Matrix& weights, const Matrix& inputs) {
   Matrix outputs(inputs.rows, weights.rows);
-  // Weights in the outer loop: each row of them is used for all inputs while it is still in the cache.
-  for (std::size_t column = 0; column < weights.rows; ++column) {
-    const auto weight_row = weights.row(column);
-    for (std::size_t row = 0; row < inputs.rows; ++row) {
-      outputs.values[row * outputs.columns + column] = dot(weight_row, inputs.row(row));
+  workers().share(weights.rows, [&](std::size_t first, std::size_t end) {
+    // Weights in the outer loop: each row of them is used for all inputs while it is still in the cache.
+    for (std::size_t column = first; column < end; ++column) {
+      const auto weight_row = weights.row(column);
+      for (std::size_t row = 0; row < inputs.rows; ++row) {
+        outputs.values[row * outputs.columns + column] = dot(weight_row, inputs.row(row));
+      }
     }
-  }
+  });
   return outputs;
 }
 
