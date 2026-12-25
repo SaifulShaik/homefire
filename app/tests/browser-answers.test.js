@@ -15,13 +15,14 @@ appTest('answers a question while showing every word', async () => {
   assert.equal(await app.page.run(() => document.querySelector('textarea').value), 'is 42\nor not?');
   await app.page.key('Enter');
   await app.isWriting();
-  assert.ok(await app.page.run(() => document.querySelector('aside nav li .animate-breathe') && document.querySelector('article .animate-stream')), 'the constellation in the list breathes, and the line next to the answer moves');
+  assert.ok(await app.page.run(() => document.querySelector('#chats [aria-label="Saved chats"] li .animate-breathe') && document.querySelector('article .animate-stream')), 'the constellation in the list breathes, and the line next to the answer moves');
   const length = () => app.page.run(() => document.querySelector('article').innerText.length);
   const early = await length();
   await wait(200);
   assert.ok(await length() > early);
   app.engine.delay = 0;
   await app.isDone(1);
+  assert.equal(app.engine.asked.at(-1).seed, 1, 'the same answer in every test run');
   assert.match(await app.page.run(() => document.querySelector('article footer').innerText), /\d+ tokens\s+[\d.]+ per second\s+[\d.]+ s to the first word/);
   assert.equal(await app.page.run(() => document.querySelector('article h2').innerText), 'is 42\nor not?');
   assert.equal(await app.page.run(() => document.title), 'is 42 · Homefire');

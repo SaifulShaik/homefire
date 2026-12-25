@@ -33,6 +33,14 @@ appTest('chats to look at', async () => {
 
 const pages = {
   'a new chat': async (page) => { await page.until(() => document.querySelector('h1')); },
+  models: async (page) => { await page.run(() => { location.hash = '#/models'; }); await page.until(() => document.querySelectorAll('main li').length === 3); },
+  settings: async (page) => { await page.run(() => { location.hash = '#/settings'; }); await page.until(() => document.querySelector('main input[type=range]')); },
+  'the end of the settings': async (page) => {
+    await page.click('Reset all settings');
+    await page.click('Seed');
+    await page.type('no number');
+    await page.run(() => document.querySelector('main').scrollTo(0, 1e6));
+  },
   everything: async (page) => { await page.run((id) => { location.hash = `#/chat/${id}`; }, ids.Everything); await page.until(() => document.querySelector('main table')); },
   editing: async (page) => { await page.click('Edit question'); await page.until(() => document.activeElement.matches('main textarea')); },
   problems: async (page) => { await page.run((id) => { location.hash = `#/chat/${id}`; }, ids['What went wrong']); await page.until(() => document.querySelector('main [role=alert]')); },
@@ -77,13 +85,13 @@ appTest('the glow of the horizon leaves everything above it readable', async () 
     await wait(100);
     if (pictures) await page.picture(`${pictures}/glow-${scheme}.png`);
     const found = await contrastsIn(page);
-    assert.ok(await page.run(() => document.querySelector('aside nav .animate-breathe')), 'the model is still at work');
+    assert.ok(await page.run(() => document.querySelector('#chats [aria-label="Saved chats"] .animate-breathe')), 'the model is still at work');
     assert.deepEqual(found.filter(({ contrast, need }) => contrast < need), [], scheme);
     console.log(`with the glow, ${scheme}: lowest contrast ${Math.min(...found.filter(({ need }) => need === 4.5).map(({ contrast }) => contrast)).toFixed(2)}`);
   }
   app.engine.delay = 0;
-  await page.until(() => !document.querySelector('aside nav .animate-breathe'));
-  const id = await page.run(() => [...document.querySelectorAll('aside nav a')].find(({ title }) => title === 'is 42').hash.split('/').at(-1));
+  await page.until(() => !document.querySelector('#chats [aria-label="Saved chats"] .animate-breathe'));
+  const id = await page.run(() => [...document.querySelectorAll('#chats [aria-label="Saved chats"] a')].find(({ title }) => title === 'is 42').hash.split('/').at(-1));
   assert.ok((await fetch(`${app.engine.url}/api/chats/${id}`, { method: 'DELETE' })).ok);
   await page.close();
 });
@@ -103,7 +111,7 @@ appTest('Tab reaches everything, and always shows where it is', async () => {
   assert.deepEqual(stops.filter(({ isVisible }) => !isVisible), []);
   // This one is only there while the end of the chat is out of sight.
   const names = stops.map(({ name }) => name).filter((name) => name !== 'Jump to latest');
-  assert.deepEqual(names, ['New chat', 'Search chats', 'What went wrong', 'Everything', 'Rename Everything', 'Delete Everything', 'Chats', 'Switch to light',
+  assert.deepEqual(names, ['New chat', 'Search chats', 'What went wrong', 'Everything', 'Rename Everything', 'Delete Everything', 'Models', 'Settings', 'Chats', 'tiny grouped tied', 'Switch to light',
     'Conversation', 'a link', 'Table', 'Copy code', 'Code', 'Copy answer', 'Try again', 'Edit question', 'Your message']);
   await page.run(() => document.querySelector('main').scrollTo(0, 0));
   await page.until(() => [...document.querySelectorAll('button')].find((button) => button.innerText.trim() === 'Jump to latest')?.focus() === undefined && document.activeElement.innerText.trim() === 'Jump to latest');

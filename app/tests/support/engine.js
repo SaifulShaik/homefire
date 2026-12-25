@@ -1,17 +1,17 @@
 // Starts the real engine with a tiny model and a data folder of its own. The app reaches it through a small server
 // in between, which can slow it down or let it fail at just the right moment.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const project = fileURLToPath(new URL('../../../', import.meta.url));
+export const project = fileURLToPath(new URL('../../../', import.meta.url));
 export const homefire = join(project, 'build/homefire');
 export const tinyModel = join(project, 'engine/tests/data/tiny-grouped-tied');
 
-export async function startEngine({ model = tinyModel } = {}) {
+export async function startEngine({ model = tinyModel, mirror } = {}) {
   if (!existsSync(homefire)) throw new Error('Build the engine first: cmake -S engine -B build -G Ninja && cmake --build build');
   const home = mkdtempSync(join(tmpdir(), 'homefire-test-'));
   let program = null, port = 0;
@@ -21,11 +21,19 @@ export async function startEngine({ model = tinyModel } = {}) {
     delay: 0,       // milliseconds between two pieces of an answer
     refuse: null,   // a function that says which requests fail, as if the disk were full
     requests: [],   // everything the app has asked for
+    asked: [],      // what it has sent to the model
     leftEarly: 0,   // how many answers it didn't want to hear to their end
     answers: new Set(),  // the ones on their way
 
+    // Makes the engine believe that this model is on the computer. It is a copy, because it can be deleted again.
+    addModel(name, folder = tinyModel) {
+      const models = join(home, process.platform === 'darwin' ? 'Library/Application Support/Homefire/models' : '.local/share/homefire/models');
+      mkdirSync(models, { recursive: true });
+      cpSync(folder, join(models, name), { recursive: true });
+      return join(models, name);
+    },
     async start() {
-      program = spawn(homefire, ['serve', '--port', '0', ...(model ? ['--model', model] : [])], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
+      program = spawn(homefire, ['serve', '--port', '0', ...(model ? ['--model', model] : []), ...(mirror ? ['--mirror', mirror] : [])], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
       port = await new Promise((done, fail) => {
         program.stdout.on('data', (data) => { const found = String(data).match(/127\.0\.0\.1:(\d+)/); if (found) done(Number(found[1])); });
         program.once('exit', (code) => fail(new Error(`The engine ended with ${code}.`)));
@@ -51,6 +59,10 @@ export async function startEngine({ model = tinyModel } = {}) {
   const between = createServer((incoming, outgoing) => {
     engine.requests.push(`${incoming.method} ${incoming.url}`);
     if (!program) return incoming.socket.destroy();
+    if (incoming.url.startsWith('/v1/chat')) {
+      const body = [];
+      incoming.on('data', (chunk) => body.push(chunk)).on('end', () => engine.asked.push(JSON.parse(Buffer.concat(body))));
+    }
     if (engine.refuse?.(incoming)) {
       incoming.resume();
       return outgoing.writeHead(500, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 'failed', message: 'The disk is full.' } }));

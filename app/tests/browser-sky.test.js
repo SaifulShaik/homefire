@@ -55,7 +55,7 @@ appTest('chats about the same thing are linked, and one leads to the other', asy
 appTest('the list and the sky show each other what is under the mouse', async () => {
   await app.startChat();
   const { color } = await inSky('Bread');
-  const { x, y } = await app.page.run(() => { const { x, y, width, height } = [...document.querySelectorAll('aside nav a')].find(({ title }) => title === 'Bread').getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; });
+  const { x, y } = await app.page.run(() => { const { x, y, width, height } = [...document.querySelectorAll('#chats [aria-label="Saved chats"] a')].find(({ title }) => title === 'Bread').getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; });
   await app.page.point(x, y);
   await until(async () => (await inSky('Bread')).color !== color, 'the name to light up');
   await app.page.point(700, 20);
@@ -89,7 +89,7 @@ appTest('on a phone, no name lies behind a chat', async () => {
   const page = await app.browser.open(app.engine.url, { width: 390, height: 844 });
   await page.until(() => document.querySelector('header [role=status]')?.innerText === 'Ready');
   await inSky('Bread', page);
-  await page.run(() => { location.hash = document.querySelector('aside nav a[title="Fire mountains"]').hash; });
+  await page.run(() => { location.hash = document.querySelector('#chats [aria-label="Saved chats"] a[title="Fire mountains"]').hash; });
   await page.until(() => document.querySelector('article'));
   await wait(1300);
   assert.deepEqual(await namesInSky(page), []);

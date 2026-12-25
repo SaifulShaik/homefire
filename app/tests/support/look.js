@@ -19,7 +19,9 @@ function readTexts() {
     for (let around = element; around; around = around.parentElement) {
       const style = getComputedStyle(around), box = around.getBoundingClientRect();
       opacity *= Number(style.opacity);
-      if (style.overflow !== 'visible') [left, top, right, bottom] = [Math.max(left, box.left), Math.max(top, box.top), Math.min(right, box.right), Math.min(bottom, box.bottom)];
+      // Some lists fade out at their lower end, over this many pixels. What is in there waits to be scrolled up.
+      const fade = style.maskImage === 'none' ? 0 : 32;
+      if (style.overflow !== 'visible') [left, top, right, bottom] = [Math.max(left, box.left), Math.max(top, box.top), Math.min(right, box.right), Math.min(bottom, box.bottom - fade)];
     }
     const visible = [...rects].map((rect) => [Math.max(left, rect.left), Math.max(top, rect.top), Math.min(right, rect.right), Math.min(bottom, rect.bottom)]).filter(([left, top, right, bottom]) => right - left > 3 && bottom - top > 6);
     // Something may float above it, such as the button that leads to the end of a chat.

@@ -55,6 +55,7 @@ export async function startBrowser() {
       call('Browser.close').catch(() => {});
       await Promise.race([over, wait(5000)]);
       program.kill();
+      program.stderr.destroy();  // Chrome's helpers can live a little longer, and would keep the test waiting
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     },
   };
@@ -119,7 +120,7 @@ class Page {
   }
 
   async key(key, { shift = false, times = 1 } = {}) {
-    const codes = { Tab: 9, Enter: 13, Escape: 27, ' ': 32, PageUp: 33, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 };
+    const codes = { Backspace: 8, Tab: 9, Enter: 13, Escape: 27, ' ': 32, PageUp: 33, End: 35, Home: 36, ArrowUp: 38, ArrowDown: 40 };
     const base = { key, code: key === ' ' ? 'Space' : key, windowsVirtualKeyCode: codes[key] ?? 0, modifiers: shift ? 8 : 0 };
     const text = { Enter: '\r', ' ': ' ' }[key];
     for (let i = 0; i < times; ++i) {
@@ -134,7 +135,7 @@ class Page {
   // Things glide into their place, so this waits until the element stands still, as a person would.
   async click(name, { times = 1, inside = 'body', role = 'button, a, summary, input, textarea' } = {}) {
     const find = () => this.until((name, inside, role) => {
-      const nameOf = (element) => element.getAttribute('aria-label') ?? element.innerText.trim();
+      const nameOf = (element) => element.getAttribute('aria-label') ?? (element.labels?.[0] ?? element).innerText.trim();
       const element = [...document.querySelectorAll(inside)].at(-1)?.querySelectorAll(role).values().filter((element) => element.checkVisibility() && nameOf(element) === name && !element.disabled).toArray().at(-1);
       if (!element) return null;
       // Only what can shift this element counts: something around it, or a column that makes room.
