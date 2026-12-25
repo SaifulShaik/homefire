@@ -8,7 +8,7 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far the engine can download a model, read it and turn text into tokens. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
+So far the engine can download a model, read it, turn text into tokens and run one layer of the model on them. A set of [known-correct answers](../scripts/README.md) is ready to check everything that follows.
 
 ## From Hugging Face to memory
 
@@ -23,6 +23,15 @@ So far the engine can download a model, read it and turn text into tokens. A set
 3. **Chat.** A conversation is written the way the model was trained: a marker, the role, the message, and another marker. A message can't fake these markers. Text such as `<|im_end|>` inside a message stays ordinary text, so a pasted document can't pose as an instruction from the system. The Python library doesn't make that distinction.
 
 A tokenizer or chat format with rules that Homefire doesn't know is refused.
+
+## Inside one layer
+
+Every token starts as a row of numbers from the embedding table. A layer reads these rows and adds what it finds to them, in two steps:
+
+1. **Attention** lets a token gather information from itself and the tokens before it. Each token gets a query, a key and a value. Its query is compared with the keys, and the better one fits, the more of that token's value is taken over. Queries and keys are first rotated by angles that depend on their position, which is how the model knows the order of the words. Several query heads can share one key/value head.
+2. **Feed-forward** then works on each token by itself. It blows the row up to a longer one, lets a gate decide how much of each number gets through, and shrinks it again.
+
+Before each step, a copy of the rows is scaled to a common size (RMSNorm). The math is in [`cpu/`](../engine/src/cpu), and the order of the steps is in [`model/forward.cpp`](../engine/src/model/forward.cpp). An observer can look at the result of every step, which is how the tests find the exact place where something goes wrong.
 
 ## Engine folders
 

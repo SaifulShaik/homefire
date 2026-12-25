@@ -59,11 +59,15 @@ add_library(homefire_engine STATIC
   src/core/tensor.cpp
   src/core/utf8.cpp
   src/core/version.cpp
+  src/cpu/math.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
   src/loader/mapped_file.cpp
   src/loader/model_files.cpp
   src/loader/safetensors.cpp
+  src/model/forward.cpp
+  src/model/model.cpp
+  src/model/rotary.cpp
   src/tokenizer/character_ranges.cpp
   src/tokenizer/chat.cpp
   src/tokenizer/split.cpp

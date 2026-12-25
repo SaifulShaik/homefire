@@ -15,6 +15,8 @@ set_tests_properties(says_how_to_get_a_missing_model PROPERTIES
 add_executable(homefire_tests
   config_test.cpp
   download_test.cpp
+  forward_test.cpp
+  math_test.cpp
   model_files_test.cpp
   reference_test.cpp
   safetensors_test.cpp
