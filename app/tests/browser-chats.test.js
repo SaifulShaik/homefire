@@ -66,6 +66,8 @@ appTest('follows new text only for somebody who is at the end', async () => {
   await app.isDone(1);
   app.engine.delay = 20;
   await app.ask('is 47');
+  // A question takes the view to the end, so scrolling up only counts after that.
+  await app.page.until(() => document.querySelector('header [role=status]').innerText === 'Writing');
   const place = () => app.page.run(() => { const { scrollTop, scrollHeight, clientHeight } = document.querySelector('main'); return { top: scrollTop, left: scrollHeight - clientHeight - scrollTop }; });
   await until(async () => { const { top, left } = await place(); return top > 60 && left < 2; }, 'the view to follow');
   await app.page.scroll(700, 200, -40);

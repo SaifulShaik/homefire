@@ -33,7 +33,7 @@ export async function startEngine({ model = tinyModel, mirror } = {}) {
       return join(models, name);
     },
     async start() {
-      program = spawn(homefire, ['serve', '--port', '0', ...(model ? ['--model', model] : []), ...(mirror ? ['--mirror', mirror] : [])], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
+      program = spawn(homefire, ['serve', '--port', '0', '--bits', '32', ...(model ? ['--model', model] : []), ...(mirror ? ['--mirror', mirror] : [])], { env: { HOME: home, PATH: process.env.PATH }, stdio: ['ignore', 'pipe', 'inherit'] });
       port = await new Promise((done, fail) => {
         program.stdout.on('data', (data) => { const found = String(data).match(/127\.0\.0\.1:(\d+)/); if (found) done(Number(found[1])); });
         program.once('exit', (code) => fail(new Error(`The engine ended with ${code}.`)));

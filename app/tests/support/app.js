@@ -7,7 +7,7 @@ import { startEngine } from './engine.js';
 export const appTest = (name, action) => test(name, { skip: !chrome && 'needs Chrome' }, action);
 
 // The tiny model's answers are random, and about 3 of 100 end after a few words, before a test can watch them being
-// written. With a seed, they are the same every time.
+// written. With a seed, and with exact weights, they are the same every time.
 export function startApp({ seed = 1, ...options } = {}) {
   const app = new App();
   if (!chrome) return app;
