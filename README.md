@@ -2,7 +2,7 @@
 
 Homefire is a private AI chat app that runs entirely on your own computer. The engine that runs the model is written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** You can chat in the app or in the terminal. A live view of the engine is still missing.
+**Status: early.** You can chat in the app or in the terminal, and watch the engine at work.
 
 ## Build it on a Mac
 
@@ -57,10 +57,11 @@ Every chat is a constellation, and every message in it is a star. Chats about th
 
 Your chats are saved on this computer, in `~/Library/Application Support/Homefire/chats`, and nowhere else. If a chat gets too long for the model, the app leaves out the oldest messages and tells you.
 
-At the bottom left are two more pages:
+At the bottom left are three more pages:
 
 - **Models** shows what each model needs and whether it fits your computer. You can download, use and delete them there. A download can be paused, and goes on from the same place.
 - **Settings** has your own instructions for the model, how adventurous its answers are, how long they can get, and day or night. Each setting explains itself, and all of them can be reset.
+- **Dashboard** shows the engine live: how fast it reads and writes, how long each step takes, and which parts of the memory belong to which conversation. A button asks eight questions at once, so you can watch them being answered together. Pick an answer to see how sure the model was of each word.
 
 Before the first word appears, the model has to read the whole chat. A MacBook with an M2 chip and 8 GB of memory reads about 1,300 tokens per second with the smallest model and writes about 270. With the largest one, it reads about 100 and writes about 30. [Measured results](docs/results.md) has all numbers, and shows where the time goes.
 

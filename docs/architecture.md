@@ -8,7 +8,7 @@ Homefire is one program made of three parts.
 | Server | C++20, inside the engine program | Lets the app talk to the engine, on this computer only |
 | App | React and TypeScript | Chat window, saved chats, settings and a live dashboard |
 
-So far you can chat with a model in the app, or ask it a question in the terminal. Settings, a page for the models and the dashboard are still missing from the app. The engine's math is checked against [known-correct answers](../scripts/README.md).
+You can chat with a model in the app, or ask it a question in the terminal. The engine's math is checked against [known-correct answers](../scripts/README.md).
 
 ## From Hugging Face to memory
 
@@ -132,6 +132,7 @@ The app is a web page that the server sends, so it comes from the same address a
 - **The engine.** The page asks `/health` every few seconds. When the engine stops, it says so, and when the engine is back, it goes on by itself: it loads the model that was used last and saves what couldn't be saved.
 - **Models.** The page for them asks `/api/models` what is there, and more often while a download runs. The first start shows the same list, so there is only one way to get a model.
 - **Settings.** The browser keeps them, not the chats. They are sent with every question, so a change counts from the next answer on, in old chats too. Only a chat that has instructions of its own keeps those. What the browser remembers is checked before it is used, and anything that makes no sense is replaced by the usual value.
+- **Dashboard.** It listens to `/api/steps` and asks `/metrics` and `/api/cache` twice a second, only while the page is open. As soon as the connection breaks, all numbers disappear, and it tries again every second, so old numbers never look live. How likely each token was comes with every answer. The window remembers that for the latest 12 answers, and it isn't saved with the chats.
 - **Answers as text.** A model can write anything, also HTML that tries to run a program in the page. So [`markdown.ts`](../app/src/chat/markdown.ts) turns an answer into plain data such as "a heading with this text", and the page draws that. Nothing a model writes ever becomes HTML. Links only work if they lead to a website or an email address, and pictures become links, because loading one would tell its website that you are reading this. As a second lock, the server tells the browser to run only the app's own files.
 - **Long chats.** The app lets the engine leave out the oldest messages, and draws a line where the model's view of the chat begins.
 
@@ -168,7 +169,7 @@ The app's tests use it like a person would: they start the real engine with a ti
 | Folder | What belongs there |
 |---|---|
 | `engine/tests/` | C++ tests, and the tiny models they use |
-| `app/src/` | Chat, sky, sidebar, models, settings and what they share. The dashboard comes later |
+| `app/src/` | Chat, sky, sidebar, models, dashboard, settings and what they share |
 | `app/tests/` | The app's tests, with the real engine and a real browser |
 | `app/src-tauri/` | The desktop window |
 | `scripts/` | Python checks against the `transformers` library, and benchmarks |
