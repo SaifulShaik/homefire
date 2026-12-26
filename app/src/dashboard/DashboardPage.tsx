@@ -69,7 +69,7 @@ function CacheGrid({ cache }: { cache: CacheMap }) {
     draw.scale(scale, scale);
     const cell = (slot: number) => draw.fillRect((slot % columns) * step, Math.floor(slot / columns) * step, step - 2, step - 2);
     draw.fillStyle = getComputedStyle(element).color;
-    draw.globalAlpha = 0.22;
+    draw.globalAlpha = 0.4;
     for (let slot = 0; slot < cache.total; ++slot) cell(slot);
     for (const [slot, owner, kept] of cache.blocks) {
       draw.clearRect((slot % columns) * step, Math.floor(slot / columns) * step, step, step);

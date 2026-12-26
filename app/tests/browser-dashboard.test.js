@@ -40,13 +40,14 @@ appTest('shows how likely each token was', async () => {
 
 appTest('everybody can read and use it', async () => {
   for (const scheme of ['light', 'dark']) {
+    if (await app.page.run(() => document.documentElement.dataset.theme) !== scheme) await app.page.click(`Switch to ${scheme}`);
     for (const width of [1280, 390]) {
       const { page } = app;
       await page.look({ scheme, width, height: 2000, reduce: true });
+      if (pictures) await page.picture(`${pictures}/dashboard-${scheme}-${width}.png`);
       assert.deepEqual((await contrastsIn(page)).filter(({ contrast, need }) => contrast < need), [], `${scheme}, ${width}`);
       assert.deepEqual(await page.run(smallTargets, width < 700 ? 44 : 32), []);
       assert.ok(await page.run(() => { const main = document.querySelector('main'); return main.scrollWidth <= main.clientWidth; }), 'it is too wide');
-      if (pictures) await page.picture(`${pictures}/dashboard-${scheme}-${width}.png`);
     }
   }
   app.noErrors();
