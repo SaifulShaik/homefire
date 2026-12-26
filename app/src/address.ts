@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 export const addressOf = (chat: string | null) => (chat ? `#/chat/${chat}` : '#/');
 export const addressOfPage = (page: PageName) => `#/${page}`;
 
-export type PageName = 'models' | 'settings';
+export type PageName = 'models' | 'dashboard' | 'settings';
 export interface Place {
   chat: string | null;
   page: PageName | null;
@@ -13,7 +13,7 @@ export interface Place {
 export function placeIn(address: string): Place {
   return {
     chat: address.match(/^#\/chat\/([0-9a-f]{16})$/)?.[1] ?? null,
-    page: (address.match(/^#\/(models|settings)$/)?.[1] as PageName | undefined) ?? null,
+    page: (address.match(/^#\/(models|dashboard|settings)$/)?.[1] as PageName | undefined) ?? null,
   };
 }
 

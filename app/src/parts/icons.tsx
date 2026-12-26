@@ -16,6 +16,7 @@ const shapes = {
   back: <path d="M16 10H4M9 5l-5 5 5 5" />,
   models: <><circle cx="10" cy="10" r="4" /><path d="M13.6 8.2c2.5-.5 4.2-.4 4.4.3.3 1.1-3 3-7.4 4.2S2.3 13.9 2 12.8c-.2-.7 1.2-1.8 3.7-2.9" /></>,
   settings: <><path d="M3 6h7.5M15 6h2M3 14h2M9.5 14H17" /><circle cx="12.7" cy="6" r="2.2" /><circle cx="7.2" cy="14" r="2.2" /></>,
+  dashboard: <path d="M3 16.5h14M5 13.5v-4M8.5 13.5v-9M12 13.5v-6M15.5 13.5V7" />,
   download: <path d="M10 3v9M6 8.5l4 4 4-4M4 16.5h12" />,
   pause: <path d="M7 5v10M13 5v10" strokeWidth="2.4" />,
   system: <><rect x="2.5" y="4" width="15" height="10" rx="1.5" /><path d="M7 17h6" /></>,

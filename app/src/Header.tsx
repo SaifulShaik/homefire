@@ -4,10 +4,10 @@ import { type Engine, shortName } from './engine/useEngine.ts';
 import { Icon } from './parts/icons.tsx';
 import type { Theme } from './parts/theme.ts';
 
-export type Activity = 'waiting' | 'reading' | 'writing' | null;
+export type Activity = 'reading' | 'writing' | null;
 
 const states = { connecting: 'Connecting', gone: 'Engine not running', no_model: 'No model yet', loading: 'Loading', failed: "Couldn't be loaded", ready: 'Ready' };
-const activities = { waiting: 'Waiting for another chat', reading: 'Reading', writing: 'Writing' };
+const activities = { reading: 'Reading', writing: 'Writing' };
 
 function IconButton({ label, onClick, children, ...others }: { label: string; onClick: () => void; children: ReactNode; 'aria-expanded'?: boolean; 'aria-controls'?: string; id?: string }) {
   return <button type="button" aria-label={label} title={label} onClick={onClick} className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-panel/60" {...others}>{children}</button>;

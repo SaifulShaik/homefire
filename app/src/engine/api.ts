@@ -1,4 +1,5 @@
 // Talks to the engine. docs/api.md describes every address and field.
+import { noteAnswer, type Token } from '../dashboard/answers.ts';
 import { readEvents } from './events.ts';
 
 export interface Health {
@@ -46,6 +47,34 @@ export interface Answer {
 
 export type Message = Question | Answer;
 
+interface Spread {
+  median: number;
+  p99: number;
+}
+
+export interface Metrics {
+  running: number;
+  waiting: number;
+  cache_blocks: { used: number; kept: number; total: number };
+  tokens_per_second: number | null;
+  prompt_tokens_per_second: number | null;
+  token_seconds: Spread | null;
+  first_token_seconds: Spread | null;
+}
+
+export interface Step {
+  index: number;
+  seconds: number;
+  read: number;
+  written: number;
+}
+
+export interface CacheMap {
+  total: number;
+  block_tokens: number;
+  blocks: [slot: number, owner: number, kept: boolean][];
+}
+
 export interface ChatSummary {
   id: string;
   title: string;
@@ -81,6 +110,13 @@ export class Api {
   deleteModel = async (model: string) => void (await this.send('DELETE', `/api/models/${encodeURIComponent(model)}`));
   loadModel = (model: string) => this.read<Health>('POST', '/api/models/load', { model });
 
+  metrics = async (signal: AbortSignal): Promise<Metrics> => (await this.send('GET', '/metrics', undefined, { signal })).json();
+  cache = async (signal: AbortSignal): Promise<CacheMap> => (await this.send('GET', '/api/cache', undefined, { signal })).json();
+  async *steps(signal: AbortSignal): AsyncGenerator<Step> {
+    const response = await this.send('GET', '/api/steps', undefined, { signal });
+    for await (const data of readEvents(response.body!)) yield JSON.parse(data);
+  }
+
   chats = () => this.read<{ chats: ChatSummary[]; unreadable: string[] }>('GET', '/api/chats');
   openChat = (id: string) => this.read<SavedChat>('GET', `/api/chats/${id}`);
   createChat = (title: string, messages: Message[]) => this.read<ChatSummary>('POST', '/api/chats', { title, messages });
@@ -102,10 +138,12 @@ export class Api {
       stream: true,
       stream_options: { include_usage: true },
       truncation: 'auto',
+      logprobs: true,
       ...options,
     };
     const response = await this.send('POST', '/v1/chat/completions', request, { signal });
     let answer: Answer = { role: 'assistant', content: '' };
+    const tokens: Token[] = [];
     try {
       for await (const data of readEvents(response.body!)) {
         if (data === '[DONE]') return answer;
@@ -115,6 +153,7 @@ export class Api {
         answer = { ...answer, model: event.model };
         if (event.dropped_messages) answer.dropped_messages = event.dropped_messages;
         if (choice?.delta.content) answer.content += choice.delta.content;
+        if (choice?.logprobs) tokens.push(...choice.logprobs.content);
         if (choice?.finish_reason) answer.finish_reason = choice.finish_reason;
         if (event.usage) answer.completion_tokens = event.usage.completion_tokens;
         if (event.timings) answer = { ...answer, ...event.timings };
@@ -123,6 +162,8 @@ export class Api {
     } catch (error) {
       // Every browser has its own words for a connection that breaks off, and none of them would help.
       if (signal.aborted || error instanceof EngineError) throw error;
+    } finally {
+      noteAnswer(messages.at(-1)!.content, tokens);
     }
     throw new EngineError('unreachable', 'The engine stopped in the middle of the answer.');
   }

@@ -111,7 +111,7 @@ appTest('Tab reaches everything, and always shows where it is', async () => {
   assert.deepEqual(stops.filter(({ isVisible }) => !isVisible), []);
   // This one is only there while the end of the chat is out of sight.
   const names = stops.map(({ name }) => name).filter((name) => name !== 'Jump to latest');
-  assert.deepEqual(names, ['New chat', 'Search chats', 'What went wrong', 'Everything', 'Rename Everything', 'Delete Everything', 'Models', 'Settings', 'Chats', 'tiny grouped tied', 'Switch to light',
+  assert.deepEqual(names, ['New chat', 'Search chats', 'What went wrong', 'Everything', 'Rename Everything', 'Delete Everything', 'Models', 'Dashboard', 'Settings', 'Chats', 'tiny grouped tied', 'Switch to light',
     'Conversation', 'a link', 'Table', 'Copy code', 'Code', 'Copy answer', 'Try again', 'Edit question', 'Your message']);
   await page.run(() => document.querySelector('main').scrollTo(0, 0));
   await page.until(() => [...document.querySelectorAll('button')].find((button) => button.innerText.trim() === 'Jump to latest')?.focus() === undefined && document.activeElement.innerText.trim() === 'Jump to latest');

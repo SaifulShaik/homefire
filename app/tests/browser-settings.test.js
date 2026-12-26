@@ -21,12 +21,14 @@ appTest('opens from the list of chats, and changes count from the next answer on
   await app.page.key('ArrowDown', { times: 2 });
   assert.equal(await valueOf('Temperature'), '0.9');
   assert.match(await app.page.run(() => document.querySelector('main').innerText), /Usually 0\.2\./);
+  await app.page.click('Seed');  // without one, the tiny model ends 1 of 400 answers before the limit
+  await app.page.type('1');
   await app.page.click('Back');
   await app.page.until(() => document.querySelector('h1').innerText === 'What would you like to know?' && document.activeElement.matches('textarea'));
   await app.ask('is 42');
   await app.isDone(1);
   const asked = app.engine.asked.at(-1);
-  assert.deepEqual([asked.messages[0], asked.max_tokens, asked.temperature], [{ role: 'system', content: 'Be brief.' }, 12, 0.9]);
+  assert.deepEqual([asked.messages[0], asked.max_tokens, asked.temperature, asked.seed], [{ role: 'system', content: 'Be brief.' }, 12, 0.9, 1]);
   assert.match(await app.page.run(() => document.querySelector('article footer').innerText), /^12 tokens/);
   app.noErrors();
 });
@@ -52,6 +54,7 @@ appTest('wrong numbers are explained and not used', async () => {
   }
   await app.page.click('Seed');
   await until(async () => await valueOf('Longest answer') === '12', 'the last good number to come back');
+  await app.page.run(() => document.activeElement.select());
   await app.page.type('77');
   assert.equal((await remembered()).seed, 77);
   await app.page.run(() => document.activeElement.select());

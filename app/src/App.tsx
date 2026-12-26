@@ -3,6 +3,7 @@ import { addressOf, addressOfPage, usePlace } from './address.ts';
 import { Conversation } from './chat/Conversation.tsx';
 import { MessageBox } from './chat/MessageBox.tsx';
 import { Welcome } from './chat/Welcome.tsx';
+import { DashboardPage } from './dashboard/DashboardPage.tsx';
 import { type Engine, shortName, useEngine } from './engine/useEngine.ts';
 import { useModels } from './engine/useModels.ts';
 import { type Activity, Header } from './Header.tsx';
@@ -55,7 +56,7 @@ export function App() {
     if (inAddress && !chat) location.replace(addressOf(null));
   }, [inAddress, chat]);
   useEffect(() => {
-    const name = title ?? (page && { models: 'Models', settings: 'Settings' }[page]);
+    const name = title ?? (page && { models: 'Models', dashboard: 'Dashboard', settings: 'Settings' }[page]);
     document.title = name ? `${name} · Homefire` : 'Homefire';
   }, [title, page]);
 
@@ -137,8 +138,7 @@ export function App() {
   }, [covered, closeDrawer]);
 
   const writing = conversation?.writing;
-  const othersWrite = Object.entries(conversations).some(([id, other]) => id !== chat && other.writing?.content);
-  const activity: Activity = !writing ? null : writing.content ? 'writing' : othersWrite ? 'waiting' : 'reading';
+  const activity: Activity = !writing ? null : writing.content ? 'writing' : 'reading';
   const hasUnsaved = Object.values(conversations).some(({ unsaved }) => unsaved !== null);
   const isFirst = !chat && !page && engine.status === 'no_model';
   const text = isFirst ? problem : engineProblem(engine, hasUnsaved) ?? problem;
@@ -168,6 +168,7 @@ export function App() {
           <div className="relative flex min-w-0 flex-1 flex-col *:pointer-events-auto">
             <div ref={reading} hidden={!isReading && !isFirst} className="pointer-events-none! absolute inset-y-0 left-1/2 w-full max-w-180 -translate-x-1/2" />
             {page === 'models' ? <ModelsPage models={models} engine={engine} onChange={onModels} back={back} notice={notice} />
+              : page === 'dashboard' ? <DashboardPage api={api} isReady={engine.status === 'ready'} back={back} notice={notice} />
               : page === 'settings' ? <SettingsPage choice={choice} onChoose={choose} back={back} notice={notice} />
               : isFirst ? <FirstModel models={models} engine={engine} onChange={onModels} />
               : chat ? conversation && title !== undefined

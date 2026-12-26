@@ -68,9 +68,9 @@ export const Sidebar = memo(function Sidebar({ ref, state: { list, unreadable, c
         {unreadable > 0 && <p className="mt-4 px-2 text-sm text-soft">{unreadable === 1 ? '1 more chat' : `${unreadable} more chats`} can't be read, because the file is damaged.</p>}
       </nav>
       <nav aria-label="The app" className="flex gap-1.5 px-3.5 pt-1 pb-2 md:mb-23">
-        {([['models', 'Models'], ['settings', 'Settings']] as const).map(([name, title]) => (
+        {([['models', 'Models'], ['dashboard', 'Dashboard'], ['settings', 'Settings']] as const).map(([name, title]) => (
           <a key={name} href={addressOfPage(name)} aria-current={page === name ? 'page' : undefined} onClick={onPick}
-            className={`flex min-h-11 flex-1 items-center gap-2 rounded-xl px-3 font-semibold ${page === name ? 'bg-panel/70' : 'hover:bg-panel/45'}`}>
+            className={`flex min-h-11 flex-1 flex-col items-center justify-center rounded-xl py-1 text-sm font-semibold ${page === name ? 'bg-panel/70' : 'hover:bg-panel/45'}`}>
             <Icon name={name} />{title}
           </a>
         ))}
