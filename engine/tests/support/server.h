@@ -35,7 +35,8 @@ inline bool within(std::chrono::milliseconds time, const std::function<bool()>& 
 // through the network like real ones.
 class RunningServer {
  public:
-  explicit RunningServer(DownloadOptions downloads = {}) : server(engine, 0, std::move(downloads)), thread_([this] { server.run(); }) {}
+  explicit RunningServer(DownloadOptions downloads = {}, EngineLimits limits = {})
+      : engine(limits), server(engine, 0, std::move(downloads)), thread_([this] { server.run(); }) {}
   ~RunningServer() { stop(); }
 
   void load(const std::filesystem::path& folder) {

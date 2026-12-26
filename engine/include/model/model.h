@@ -26,6 +26,8 @@ struct Model {
   // embeddings for this a second time.
   const cpu::Weights& output() const { return own_output ? *own_output : embeddings; }
 
+  std::uint64_t size() const;  // how many bytes the weights take up
+
   cpu::Weights embeddings;  // one row for every token
   std::vector<Layer> layers;
   std::vector<float> final_norm;

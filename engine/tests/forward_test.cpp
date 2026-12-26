@@ -1,4 +1,5 @@
 #include "model/forward.h"
+#include "model/rotary.h"
 
 #include "core/error.h"
 #include "core/workers.h"

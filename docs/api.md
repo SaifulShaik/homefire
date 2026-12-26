@@ -118,12 +118,12 @@ A field that isn't in this table is refused, so that nothing is ignored without 
   "choices": [
     {"index": 0, "message": {"role": "assistant", "content": "The capital of France is Paris."}, "finish_reason": "stop"}
   ],
-  "usage": {"prompt_tokens": 31, "completion_tokens": 7, "total_tokens": 38},
+  "usage": {"prompt_tokens": 31, "completion_tokens": 7, "total_tokens": 38, "prompt_tokens_details": {"cached_tokens": 16}},
   "timings": {"first_token_seconds": 0.29, "tokens_per_second": 87.1}
 }
 ```
 
-`finish_reason` is `stop` if the answer is complete, or `length` if it was cut off. `timings` isn't part of the OpenAI format. `first_token_seconds` counts from the moment the request arrived, so it includes waiting for other answers. `tokens_per_second` leaves out the first token, and is 0 if there was only one.
+`finish_reason` is `stop` if the answer is complete, or `length` if it was cut off. `cached_tokens` is the part of the prompt that the cache still knew from an earlier question. `timings` isn't part of the OpenAI format. `first_token_seconds` counts from the moment the request arrived, so it includes waiting for other answers. `tokens_per_second` leaves out the first token, and is 0 if there was only one.
 
 ### As a stream
 
@@ -151,7 +151,7 @@ If messages were left out, `dropped_messages` says how many, not counting the sy
 
 ### Stopping
 
-To stop an answer, close the connection. The engine stops before its next step and frees the memory. This also works for an answer in one piece, and for one that is still waiting for its turn. Answers are written one after the other.
+To stop an answer, close the connection. The engine stops before its next step and frees the memory. This also works for an answer in one piece, and for one that is still waiting for its turn. Up to 8 answers are written at the same time, and more wait for a place.
 
 ## Models
 
@@ -204,7 +204,7 @@ Stops the download, if there is one, and keeps what has arrived. The response is
 
 ### POST /api/models/load
 
-Switches to another model, which has to be on this computer. The body names it, as for a download. The response comes right away, with status 202 and the same content as [`/health`](#get-health). An answer that is being written is finished first. Questions that are still waiting for the old model fail.
+Switches to another model, which has to be on this computer. The body names it, as for a download. The response comes right away, with status 202 and the same content as [`/health`](#get-health). The answers that are being written are finished first. Questions that are still waiting for the old model fail.
 
 ### DELETE /api/models/{name}
 
@@ -255,6 +255,7 @@ Numbers about the last minute, for the dashboard. They are worked out from the e
 {
   "running": 1,
   "waiting": 0,
+  "cache_blocks": {"used": 14, "kept": 9, "total": 4096},
   "tokens_per_second": 87.1,
   "prompt_tokens_per_second": 131.5,
   "token_seconds": {"median": 0.0114, "p99": 0.0129},
@@ -265,14 +266,15 @@ Numbers about the last minute, for the dashboard. They are worked out from the e
 | Field | Meaning |
 |---|---|
 | `running`, `waiting` | How many answers are being written, and how many wait for their turn |
-| `tokens_per_second` | How fast answers are written. Time without work doesn't count |
+| `cache_blocks` | The memory for what the model remembers, in blocks of 16 tokens. `used` counts those of running answers and those that are `kept` for later questions. There can be `total` |
+| `tokens_per_second` | How fast answers are written, all together. Time without work doesn't count |
 | `prompt_tokens_per_second` | How fast questions are read |
-| `token_seconds` | How long one token takes: the middle value, and the one that 99% stay below |
+| `token_seconds` | How long a step takes that writes a token for each answer: the middle value, and the one that 99% stay below |
 | `first_token_seconds` | How long it took until an answer began, waiting included |
 
 ## GET /api/steps
 
-A stream of [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) that begins now and never ends: one event for every step of the engine. In one step, the engine reads up to 32 tokens of a question or writes one token of an answer.
+A stream of [server-sent events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) that begins now and never ends: one event for every step of the engine. In one step, the engine reads up to 32 tokens of questions, and writes one token for every answer that has begun.
 
 ```text
 data: {"index":812,"start":1798163102.251,"seconds":0.0114,"read":0,"written":1,"running":1,"waiting":0}

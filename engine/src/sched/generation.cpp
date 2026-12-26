@@ -8,47 +8,56 @@
 
 namespace homefire {
 
-Generation::Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, GenerationOptions options)
+std::size_t longest_text(const ModelConfig& config, const CachePool* pool) {
+  const auto longest = static_cast<std::size_t>(config.max_positions);
+  return pool && pool->capacity() < longest / cache_block ? pool->capacity() * cache_block : longest;
+}
+
+Generation::Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, GenerationOptions options,
+                       std::shared_ptr<CachePool> pool)
     : loaded_(loaded),
-      prompt_(std::move(prompt)),
+      text_so_far_(std::move(prompt)),
+      prompt_tokens_(text_so_far_.size()),
       options_(std::move(options)),
       sampler_(options_.sampling),
       text_(loaded.tokenizer, options_.stop_strings),
-      cache_(loaded.model.config) {
-  if (prompt_.empty()) throw Error("There is nothing to answer.");
+      cache_(pool ? pool : std::make_shared<CachePool>(loaded.model.config)) {
+  if (prompt_tokens_ == 0) throw Error("There is nothing to answer.");
   if (options_.max_tokens == 0) throw Error("The answer needs room for at least one token.");
-  const auto longest = static_cast<std::size_t>(loaded.model.config.max_positions);
-  if (prompt_.size() >= longest) {
+  const std::size_t longest = longest_text(loaded.model.config, pool.get());
+  if (prompt_tokens_ >= longest) {
     throw TooLongError(std::format("This is too long for the model. It takes up {} tokens, and there is only room for {}, "
-                            "including the answer.", prompt_.size(), longest));
+                            "including the answer.", prompt_tokens_, longest));
   }
-  options_.max_tokens = std::min(options_.max_tokens, longest - prompt_.size());
+  options_.max_tokens = std::min(options_.max_tokens, longest - prompt_tokens_);
+  cache_.reuse(text_so_far_);
+  reused_tokens_ = cache_.length();
+}
+
+std::span<const TokenId> Generation::next(std::size_t most) const {
+  const auto unseen = std::span(text_so_far_).subspan(cache_.length());
+  return unseen.first(std::min(unseen.size(), most));
 }
 
 std::string Generation::step() {
-  // What the model hasn't seen yet: a part of the prompt, or the token it wrote last.
-  std::span<const TokenId> next = answer_;
-  if (cache_.length() < prompt_.size()) {
-    next = std::span(prompt_).subspan(cache_.length());
-    next = next.first(std::min(next.size(), prompt_part));
-  } else {
-    next = next.last(1);
-  }
-  const cpu::Matrix rows = forward(loaded_.model, next, cache_);
-  if (cache_.length() < prompt_.size()) return "";
+  const cpu::Matrix rows = forward(loaded_.model, next(prompt_part), cache_);
+  if (!is_up_to_date()) return "";
+  return write(score(loaded_.model, rows.row(rows.rows - 1)));
+}
 
-  const TokenId token = sampler_.pick(score(loaded_.model, rows.row(rows.rows - 1)));
+std::string Generation::write(std::span<const float> scores) {
+  const TokenId token = sampler_.pick(scores);
   if (std::ranges::find(options_.stop_tokens, token) != options_.stop_tokens.end()) {
     finish_reason_ = FinishReason::stop;
     return text_.finish();
   }
   last_token_ = Clock::now();
-  if (answer_.empty()) first_token_ = last_token_;
-  answer_.push_back(token);
+  if (tokens().empty()) first_token_ = last_token_;
+  text_so_far_.push_back(token);
   std::string text = text_.add(token);
   if (text_.stopped()) {
     finish_reason_ = FinishReason::stop;
-  } else if (answer_.size() == options_.max_tokens) {
+  } else if (tokens().size() == options_.max_tokens) {
     finish_reason_ = FinishReason::length;
     text += text_.finish();
   }
@@ -58,11 +67,12 @@ std::string Generation::step() {
 GenerationStatistics Generation::statistics() const {
   const auto seconds = [](Clock::duration time) { return std::chrono::duration<double>(time).count(); };
   GenerationStatistics result;
-  result.prompt_tokens = prompt_.size();
-  result.answer_tokens = answer_.size();
-  if (!answer_.empty()) result.seconds_to_first_token = seconds(first_token_ - started_);
-  if (answer_.size() > 1) {
-    result.tokens_per_second = static_cast<double>(answer_.size() - 1) / seconds(last_token_ - first_token_);
+  result.prompt_tokens = prompt_tokens_;
+  result.reused_tokens = reused_tokens_;
+  result.answer_tokens = tokens().size();
+  if (!tokens().empty()) result.seconds_to_first_token = seconds(first_token_ - started_);
+  if (tokens().size() > 1) {
+    result.tokens_per_second = static_cast<double>(tokens().size() - 1) / seconds(last_token_ - first_token_);
   }
   return result;
 }

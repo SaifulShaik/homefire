@@ -60,6 +60,7 @@ add_executable(homefire_tests
   step_log_test.cpp
   tensor_test.cpp
   text_stream_test.cpp
+  together_test.cpp
   tokenizer_test.cpp
   weights_test.cpp
   workers_test.cpp

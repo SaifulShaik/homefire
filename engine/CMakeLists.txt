@@ -68,6 +68,7 @@ add_library(homefire_engine STATIC
   src/cpu/math.cpp
   src/cpu/neon.cpp
   src/cpu/weights.cpp
+  src/kv/cache.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
   src/loader/downloader.cpp

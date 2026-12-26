@@ -3,8 +3,10 @@
 #include "core/error.h"
 #include "core/workers.h"
 #include "cpu/instructions.h"
+#include "model/rotary.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 
@@ -23,8 +25,8 @@ void add(Matrix& sum, const Matrix& other) {
 
 // Attention lets every token gather information from the tokens before it. Its query is compared with
 // their keys, and the better they fit, the more of their value it takes.
-Matrix attention(const ModelConfig& config, const Layer& layer, const Rotation& rotation, const Matrix& input,
-                 KeyValueCache::Layer& cache, const StepObserver& observer) {
+Matrix attention(const ModelConfig& config, const Layer& layer, std::size_t layer_index, std::span<const TextPart> parts,
+                 std::span<const Rotation> rotations, const Matrix& input, const StepObserver& observer) {
   Matrix query = cpu::multiply(layer.query, input);
   Matrix key = cpu::multiply(layer.key, input);
   const Matrix value = cpu::multiply(layer.value, input);
@@ -36,49 +38,74 @@ Matrix attention(const ModelConfig& config, const Layer& layer, const Rotation& 
   const auto size = static_cast<std::size_t>(config.head_size());
   const auto heads = static_cast<std::size_t>(config.num_heads);
   const auto key_value_heads = static_cast<std::size_t>(config.num_key_value_heads);
-  const auto part = [size](auto row, std::size_t head) { return row.subspan(head * size, size); };
-  for (std::size_t token = 0; token < input.rows; ++token) {
-    for (std::size_t head = 0; head < heads; ++head) rotation.apply(token, part(query.row(token), head));
-    for (std::size_t head = 0; head < key_value_heads; ++head) rotation.apply(token, part(key.row(token), head));
+  const auto part_of = [size](auto row, std::size_t head) { return row.subspan(head * size, size); };
+
+  // One piece of work is one head for a few tokens at once, because comparing them together is faster.
+  constexpr std::size_t together = 8;
+  struct Piece {
+    std::size_t part, head, first_token, tokens;
+  };
+  std::vector<Piece> pieces;
+  std::vector<std::size_t> first_rows;  // of each text
+  std::vector<Matrix> all_shares;
+  std::size_t first_row = 0;
+  for (std::size_t p = 0; p < parts.size(); ++p) {
+    const std::size_t tokens = parts[p].tokens.size();
+    KeyValueCache& cache = *parts[p].cache;
+    for (std::size_t token = 0; token < tokens; ++token) {
+      const std::size_t row = first_row + token;
+      for (std::size_t head = 0; head < heads; ++head) rotations[p].apply(token, part_of(query.row(row), head));
+      for (std::size_t head = 0; head < key_value_heads; ++head) rotations[p].apply(token, part_of(key.row(row), head));
+      const std::size_t place = cache.length() + token;
+      const std::size_t offset = place % cache_block * cache.width();
+      std::ranges::copy(key.row(row), cache.keys(layer_index, place / cache_block) + offset);
+      std::ranges::copy(value.row(row), cache.values(layer_index, place / cache_block) + offset);
+    }
+    for (std::size_t head = 0; head < heads; ++head) {
+      for (std::size_t i = 0; i < tokens; i += together) pieces.push_back({p, head, i, std::min(together, tokens - i)});
+    }
+    all_shares.emplace_back(heads * tokens, cache.length() + tokens);
+    first_rows.push_back(first_row);
+    first_row += tokens;
   }
   show(observer, "query_rotated", query);
   show(observer, "key_rotated", key);
 
-  const std::size_t earlier = cache.keys.rows;
-  cache.keys.append(key);
-  cache.values.append(value);
-
   Matrix mixed(input.rows, heads * size);
-  Matrix all_shares(heads * input.rows, earlier + input.rows);
   const float scale = 1.0f / std::sqrt(static_cast<float>(size));
-  // One piece of work is one head for a few tokens at once, because comparing them together is faster.
-  constexpr std::size_t together = 8;
-  const std::size_t groups = (input.rows + together - 1) / together;
-  workers().share(heads * groups, [&](std::size_t first, std::size_t end) {
+  workers().share(pieces.size(), [&](std::size_t first, std::size_t end) {
     for (std::size_t i = first; i < end; ++i) {
-      const std::size_t head = i / groups;
+      const auto [p, head, first_token, tokens] = pieces[i];
+      KeyValueCache& cache = *parts[p].cache;
+      Matrix& shares_of_text = all_shares[p];
       // Several neighbouring query heads can share one key/value head.
-      const std::size_t shared_head = head * key_value_heads / heads;
-      const std::size_t first_token = i % groups * together;
-      const std::size_t tokens = std::min(together, input.rows - first_token);
-      const std::size_t compared = earlier + first_token + tokens;
-      cpu::instructions().dots({part(cache.keys.row(0), shared_head).data(), compared, cache.keys.columns},
-                               {part(query.row(first_token), head).data(), tokens, query.columns}, size,
-                               all_shares.row(head * input.rows + first_token).data(), all_shares.columns);
-      for (std::size_t token = first_token; token < first_token + tokens; ++token) {
+      const std::size_t shared_head = head * key_value_heads / heads * size;
+      const std::size_t first_share = head * parts[p].tokens.size() + first_token;
+      const std::size_t row = first_rows[p] + first_token;
+      const std::size_t compared = cache.length() + first_token + tokens;
+      for (std::size_t done = 0; done < compared; done += cache_block) {
+        cpu::instructions().dots({cache.keys(layer_index, done / cache_block) + shared_head,
+                                  std::min(cache_block, compared - done), cache.width()},
+                                 {part_of(query.row(row), head).data(), tokens, query.columns}, size,
+                                 shares_of_text.row(first_share).data() + done, shares_of_text.columns);
+      }
+      for (std::size_t token = 0; token < tokens; ++token) {
         // A token sees itself and everything before it, but nothing after it.
-        const auto row = all_shares.row(head * input.rows + token).first(compared);
-        const auto shares = row.first(earlier + token + 1);
-        std::ranges::fill(row.subspan(shares.size()), 0.0f);
+        const auto all = shares_of_text.row(first_share + token).first(compared);
+        const auto shares = all.first(cache.length() + first_token + token + 1);
+        std::ranges::fill(all.subspan(shares.size()), 0.0f);
         for (float& share : shares) share *= scale;
         cpu::softmax(shares);
       }
-      cpu::instructions().mix({all_shares.row(head * input.rows + first_token).data(), tokens, all_shares.columns},
-                              {part(cache.values.row(0), shared_head).data(), compared, cache.values.columns}, size,
-                              part(mixed.row(first_token), head).data(), mixed.columns);
+      for (std::size_t done = 0; done < compared; done += cache_block) {
+        cpu::instructions().mix({shares_of_text.row(first_share).data() + done, tokens, shares_of_text.columns},
+                                {cache.values(layer_index, done / cache_block) + shared_head,
+                                 std::min(cache_block, compared - done), cache.width()},
+                                size, part_of(mixed.row(row), head).data(), mixed.columns);
+      }
     }
   });
-  show(observer, "attention_weights", all_shares);
+  if (observer) show(observer, "attention_weights", all_shares.front());
   show(observer, "attention_mixed", mixed);
   return cpu::multiply(layer.attention_out, mixed);
 }
@@ -110,14 +137,17 @@ Matrix embed(const Model& model, std::span<const TokenId> tokens) {
   return hidden;
 }
 
-Matrix run_layer(const ModelConfig& config, const Layer& layer, const Rotation& rotation, const Matrix& hidden,
-                 KeyValueCache::Layer& cache, const StepObserver& observer) {
+namespace {
+
+// Runs one layer on new tokens, given one row for each, and returns their new rows.
+Matrix run_layer(const ModelConfig& config, const Layer& layer, std::size_t layer_index, std::span<const TextPart> parts,
+                 std::span<const Rotation> rotations, const Matrix& hidden, const StepObserver& observer) {
   const auto epsilon = static_cast<float>(config.rms_norm_eps);
   // Both steps add their result to what was there before, so nothing the earlier layers found gets lost.
   Matrix output = hidden;
   Matrix step = cpu::rms_norm(output, layer.attention_norm, epsilon);
   show(observer, "attention_norm", step);
-  step = attention(config, layer, rotation, step, cache, observer);
+  step = attention(config, layer, layer_index, parts, rotations, step, observer);
   show(observer, "attention_out", step);
   add(output, step);
   show(observer, "after_attention", output);
@@ -131,11 +161,18 @@ Matrix run_layer(const ModelConfig& config, const Layer& layer, const Rotation& 
   return output;
 }
 
-Matrix forward(const Model& model, std::span<const TokenId> tokens, KeyValueCache& cache,
-               const StepObserver& observer) {
+}  // namespace
+
+Matrix forward(const Model& model, std::span<const TextPart> parts, const StepObserver& observer) {
+  std::vector<TokenId> tokens;
+  std::vector<Rotation> rotations;
+  for (const TextPart& part : parts) {
+    if (!part.cache->make_room(part.tokens.size())) throw Error("There isn't enough memory for such a long text.");
+    tokens.insert(tokens.end(), part.tokens.begin(), part.tokens.end());
+    rotations.emplace_back(model.config, part.cache->length(), part.tokens.size());
+  }
   Matrix hidden = embed(model, tokens);
   show(observer, "embeddings", hidden);
-  const Rotation rotation(model.config, cache.length(), tokens.size());
   for (std::size_t i = 0; i < model.layers.size(); ++i) {
     StepObserver layer_observer;
     if (observer) {
@@ -143,17 +180,24 @@ Matrix forward(const Model& model, std::span<const TokenId> tokens, KeyValueCach
         observer(std::format("layer{}.{}", i, step), values);
       };
     }
-    hidden = run_layer(model.config, model.layers[i], rotation, hidden, cache.layers[i], layer_observer);
+    hidden = run_layer(model.config, model.layers[i], i, parts, rotations, hidden, layer_observer);
   }
   hidden = cpu::rms_norm(hidden, model.final_norm, static_cast<float>(model.config.rms_norm_eps));
   show(observer, "final_norm", hidden);
+  for (const TextPart& part : parts) part.cache->grow(part.tokens.size());
   return hidden;
 }
+
+Matrix forward(const Model& model, std::span<const TokenId> tokens, KeyValueCache& cache, const StepObserver& observer) {
+  return forward(model, std::array{TextPart{tokens, &cache}}, observer);
+}
+
+Matrix score(const Model& model, const Matrix& rows) { return cpu::multiply(model.output(), rows); }
 
 std::vector<float> score(const Model& model, std::span<const float> row) {
   Matrix input(1, row.size());
   std::ranges::copy(row, input.values.begin());
-  return cpu::multiply(model.output(), input).values;
+  return score(model, input).values;
 }
 
 }  // namespace homefire

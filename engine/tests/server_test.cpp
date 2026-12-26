@@ -204,7 +204,8 @@ TEST_F(TinyServer, AnswersLikeTheEngineItself) {
   EXPECT_EQ(answer["choices"][0]["message"], json({{"role", "assistant"}, {"content", expected}}));
   EXPECT_EQ(answer["choices"][0]["finish_reason"], "length");
   const auto prompt = direct.statistics().prompt_tokens;
-  EXPECT_EQ(answer["usage"], json({{"prompt_tokens", prompt}, {"completion_tokens", 20}, {"total_tokens", prompt + 20}}));
+  EXPECT_EQ(answer["usage"], json({{"prompt_tokens", prompt}, {"completion_tokens", 20}, {"total_tokens", prompt + 20},
+                                   {"prompt_tokens_details", {{"cached_tokens", 0}}}}));
   EXPECT_GT(answer["timings"]["first_token_seconds"], 0);
   EXPECT_GT(answer["timings"]["tokens_per_second"], 0);
 
@@ -219,7 +220,10 @@ TEST_F(TinyServer, AnswersLikeTheEngineItself) {
     EXPECT_EQ(events.back(), "[DONE]");
     events.pop_back();
     if (include_usage) {
-      EXPECT_EQ(events.back()["usage"], answer["usage"]);
+      json usage = events.back()["usage"];
+      EXPECT_GE(usage["prompt_tokens_details"]["cached_tokens"], cache_block) << "the same question was just answered";
+      usage["prompt_tokens_details"] = answer["usage"]["prompt_tokens_details"];
+      EXPECT_EQ(usage, answer["usage"]);
       EXPECT_TRUE(events.back()["choices"].empty());
       EXPECT_TRUE(events.back().contains("timings"));
       events.pop_back();
@@ -289,7 +293,7 @@ TEST_F(TinyServer, LeavesOutTheOldestMessagesIfAsked) {
   EXPECT_EQ(shorter["messages"].back(), last);
   const json same = json::parse(ask(shorter)->body);
   EXPECT_EQ(same["choices"], answer["choices"]);
-  EXPECT_EQ(same["usage"], answer["usage"]);
+  EXPECT_EQ(same["usage"]["prompt_tokens"], answer["usage"]["prompt_tokens"]);
   EXPECT_FALSE(same.contains("dropped_messages"));
 
   // A very high limit for the answer only gets a quarter of the room.
@@ -544,7 +548,8 @@ class EndlessServer : public ServerTest {
 
   const std::filesystem::path folder_ = endless_model();
   std::vector<std::future<std::string>> readers_;
-  RunningServer running_;
+  // One answer at a time, so that the second one has to wait.
+  RunningServer running_{DownloadOptions{}, EngineLimits{.running = 1}};
 };
 
 TEST_F(EndlessServer, StopsWhenTheReaderOfAStreamLeaves) {
@@ -616,7 +621,7 @@ TEST_F(EndlessServer, CountsTheTimeInTheLine) {
   EXPECT_GE(update->statistics.seconds_to_first_token, 0.2);
   EXPECT_LT(update->statistics.seconds_to_first_token, 5);
   const std::vector<Step> steps = running_.engine.steps().since(0);
-  EXPECT_EQ(steps.back().first_token_seconds, update->statistics.seconds_to_first_token);
+  EXPECT_EQ(steps.back().first_token_seconds, std::vector{update->statistics.seconds_to_first_token});
 }
 
 TEST_F(EndlessServer, SwitchesModels) {

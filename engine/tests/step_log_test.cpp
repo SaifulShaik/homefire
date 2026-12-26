@@ -27,10 +27,10 @@ TEST(StepLog, RemembersTheLatestSteps) {
 TEST(Metrics, AreWorkedOutFromTheSteps) {
   std::vector<Step> steps = {
       {.start = 99, .seconds = 50, .read = 32},  // too long ago
-      {.start = 99, .seconds = 50, .written = 1, .first_token_seconds = 60},
+      {.start = 99, .seconds = 50, .written = 1, .first_token_seconds = {60}},
       {.start = 100, .seconds = 0.25, .read = 32},
-      {.start = 101, .seconds = 0.15, .read = 8, .written = 1, .first_token_seconds = 0.4},
-      {.start = 102, .seconds = 0.2, .read = 10, .written = 1, .first_token_seconds = 0.2},
+      {.start = 101, .seconds = 0.15, .read = 8, .written = 1, .first_token_seconds = {0.4}},
+      {.start = 102, .seconds = 0.2, .read = 10, .written = 1, .first_token_seconds = {0.2}},
       {.start = 103, .seconds = 7},  // the step in which the model ends its answer
   };
   for (int i = 1; i <= 200; ++i) steps.push_back({.start = 104, .seconds = i * 0.001, .written = 1});

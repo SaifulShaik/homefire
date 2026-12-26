@@ -60,7 +60,8 @@ struct ChatFormat {
   static void add_numbers(Reply& result, const GenerationStatistics& statistics) {
     result["usage"] = {{"prompt_tokens", statistics.prompt_tokens},
                        {"completion_tokens", statistics.answer_tokens},
-                       {"total_tokens", statistics.prompt_tokens + statistics.answer_tokens}};
+                       {"total_tokens", statistics.prompt_tokens + statistics.answer_tokens},
+                       {"prompt_tokens_details", {{"cached_tokens", statistics.reused_tokens}}}};
     result["timings"] = {{"first_token_seconds", statistics.seconds_to_first_token},
                          {"tokens_per_second", statistics.tokens_per_second}};
   }

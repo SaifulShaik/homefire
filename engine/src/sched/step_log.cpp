@@ -29,7 +29,7 @@ struct Speed {
 void StepLog::add(Step step) {
   const std::lock_guard lock(mutex_);
   step.index = next_index_++;
-  steps_.push_back(step);
+  steps_.push_back(std::move(step));
   if (steps_.size() > longest) steps_.pop_front();
 }
 
@@ -50,7 +50,7 @@ Metrics measure(const std::vector<Step>& steps, double from) {
   std::vector<double> token_seconds, first_token_seconds;
   for (const Step& step : steps) {
     if (step.start < from) continue;
-    if (step.first_token_seconds) first_token_seconds.push_back(*step.first_token_seconds);
+    first_token_seconds.insert(first_token_seconds.end(), step.first_token_seconds.begin(), step.first_token_seconds.end());
     if (step.read > 0) {
       reading.tokens += static_cast<double>(step.read);
       reading.seconds += step.seconds;

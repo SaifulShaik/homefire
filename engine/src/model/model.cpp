@@ -33,4 +33,14 @@ Model::Model(const ModelFiles& files, cpu::Precision precision)
   }
 }
 
+std::uint64_t Model::size() const {
+  std::uint64_t size = embeddings.size() + (own_output ? own_output->size() : 0);
+  for (const Layer& layer : layers) {
+    for (const cpu::Weights* part : {&layer.query, &layer.key, &layer.value, &layer.attention_out, &layer.gate, &layer.up, &layer.down}) {
+      size += part->size();
+    }
+  }
+  return size;
+}
+
 }  // namespace homefire

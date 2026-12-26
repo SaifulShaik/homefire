@@ -94,6 +94,14 @@ Such a model no longer gives exactly the numbers of the original, so the compari
 
 `homefire measure` shows how fast a model runs and where the time goes. [Measured results](results.md) has the numbers.
 
+## Several answers at once
+
+The [engine](../engine/src/sched/engine.cpp) works on up to 8 answers at the same time. Each trip through the model takes a token of every answer that is being written, and up to 32 tokens of the questions that are still being read. New questions join between two trips, and nobody has to wait until another answer is complete. The weights come from the memory once per trip, no matter how many answers use them, so all answers together are done much sooner. They don't influence each other: with greedy decoding, each one is the same as if it had been written alone, and a test makes sure of that.
+
+The [cache](../engine/src/kv/cache.cpp) that remembers earlier tokens is handed out in blocks of 16 tokens, as the conversations grow. The model and the cache together never take more than three quarters of the computer's memory. If the blocks run out, the newest answer is paused and gives its blocks back. Later it reads its own text again and goes on as if nothing had happened.
+
+When an answer ends, its full blocks stay for a while, up to an eighth of the computer's memory. A block has the tokens in it and the block before it as its name. If a later text begins with the same tokens, it takes these blocks and only reads the rest. That is what happens with every follow-up question, because it contains the whole chat so far. Those that weren't used for the longest time make room for new ones.
+
 ## The server
 
 `homefire serve` answers web requests, in the form that [the API](api.md) describes. Many of them can arrive at the same time, but only one thread ever touches the model: the engine thread. The workers only help it with the math, and only when it asks.

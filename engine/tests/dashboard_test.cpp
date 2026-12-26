@@ -12,6 +12,9 @@ TEST_F(ServerTest, ShowsEveryStepOnTheDashboard) {
   running.load(tiny);
   auto client = running.client();
   json metrics = json::parse(client.Get("/metrics")->body);
+  EXPECT_GT(metrics["cache_blocks"]["total"], 0);
+  EXPECT_EQ(metrics["cache_blocks"]["used"], 0);
+  metrics.erase("cache_blocks");
   EXPECT_EQ(metrics, json({{"running", 0}, {"waiting", 0}, {"tokens_per_second", nullptr}, {"prompt_tokens_per_second", nullptr},
                            {"token_seconds", nullptr}, {"first_token_seconds", nullptr}}));
 

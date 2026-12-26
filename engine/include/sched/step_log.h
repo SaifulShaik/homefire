@@ -9,8 +9,8 @@
 
 namespace homefire {
 
-// One step of the engine: it read a part of a question, or wrote a token of an answer. The step that reads
-// the last part also writes the first token.
+// One step of the engine. For each answer it is working on, it read a part of the question or wrote a token. The
+// step that reads the last part also writes the first token.
 struct Step {
   std::uint64_t index = 0;
   double start = 0;  // seconds since the start of 1970
@@ -19,7 +19,7 @@ struct Step {
   std::size_t written = 0;
   std::size_t running = 0;  // answers that are being written
   std::size_t waiting = 0;  // answers that wait for their turn
-  std::optional<double> first_token_seconds = {};  // if an answer began: how long after its question
+  std::vector<double> first_token_seconds = {};  // for each answer that began: how long after its question
 };
 
 // Remembers the latest steps. The engine adds them, and other threads look at them.

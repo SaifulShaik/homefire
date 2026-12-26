@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -56,6 +57,14 @@ struct EngineStatus {
   std::string problem;      // why it couldn't be loaded
   std::size_t running = 0;  // answers that are being written
   std::size_t waiting = 0;  // answers that wait for their turn
+  std::size_t cache_used = 0;   // blocks of the cache that belong to a conversation, or are kept for a later one
+  std::size_t cache_kept = 0;   // only the latter
+  std::size_t cache_total = 0;  // how many there can be
+};
+
+struct EngineLimits {
+  std::size_t running = 8;  // this many answers are written at the same time, and the others wait
+  std::optional<std::size_t> cache_blocks = std::nullopt;  // usually as many as the computer has memory for
 };
 
 // Runs the model on a thread of its own. Other threads hand it work and get the results through queues,
@@ -65,19 +74,20 @@ class Engine {
   // More answers than this can't wait at the same time.
   static constexpr std::size_t most_waiting = 32;
 
-  Engine();
+  explicit Engine(EngineLimits limits = {});
   ~Engine();
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
   // Lets go of the model in use, then loads this one. Returns right away, and `status` tells how it goes.
-  // An answer that is being written is finished first.
+  // The answers that are being written are finished first.
   void load(std::string name, std::filesystem::path folder);
 
   // Lets go of the model in use and frees its memory, in the same way.
   void unload();
 
-  // Returns right away. The answer is written as soon as the ones before it are done, and it fails if the
+  // Returns right away. Several answers are written at the same time, and this one joins them as soon as there is
+  // room. It fails if the
   // model in use is another one by then. Returns null if too many are waiting already. If the conversation is
   // too long for the model, it is refused, or loses its oldest messages if `drop_oldest_messages` is set.
   std::shared_ptr<Answer> ask(std::string model, std::vector<ChatMessage> messages, GenerationOptions options,
@@ -106,6 +116,12 @@ class Engine {
     std::shared_ptr<Answer> answer;
     Clock::time_point asked = Clock::now();
   };
+  // An answer that the engine is working on.
+  struct Active {
+    std::shared_ptr<Answer> answer;
+    std::unique_ptr<Generation> generation;
+    double waited;  // seconds, before it started
+  };
   struct NextModel {
     std::string name;  // empty for none
     std::filesystem::path folder;
@@ -114,8 +130,13 @@ class Engine {
   void change_model(EngineStatus::State state, NextModel next);
   void run();
   std::string try_to_load(const std::filesystem::path& folder);
-  void try_to_write(Question& question);
-  void write(Question& question);
+  void start(Question question);
+  void step();
+  void run_step();
+  void finish_step(Active& active, std::span<const float> scores, Step& step);
+  static GenerationStatistics statistics_of(const Active& active);  // counts the time it waited too
+  void pause_newest();
+  void end_all(const std::string& problem);
 
   // Every thread can use these, but only while it holds the lock.
   mutable std::mutex mutex_;
@@ -123,10 +144,15 @@ class Engine {
   std::deque<Question> waiting_;
   std::optional<NextModel> next_model_;
   EngineStatus status_;
+  std::shared_ptr<CachePool> pool_;  // the engine thread uses it without the lock, but only replaces it with it
 
   StepLog steps_;
   std::atomic<bool> stopping_ = false;
-  std::unique_ptr<LoadedModel> loaded_;  // only for the engine thread
+  // These are only for the engine thread.
+  const EngineLimits limits_;
+  std::unique_ptr<LoadedModel> loaded_;
+  std::vector<Active> running_;  // oldest first
+  std::deque<Active> paused_;    // until there is enough memory again. They are all younger than the running ones
   std::thread thread_;                   // last, because it uses everything above
 };
 

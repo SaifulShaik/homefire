@@ -116,15 +116,9 @@ double measure_memory() {
   return fastest;
 }
 
-// Every token that is written needs all of these numbers once.
+// Every token that is written needs all of these numbers once. Embeddings only count if they also do the scoring.
 double bytes_per_token(const Model& model) {
-  std::uint64_t bytes = model.output().size();
-  for (const Layer& layer : model.layers) {
-    for (const cpu::Weights* part : {&layer.query, &layer.key, &layer.value, &layer.attention_out, &layer.gate, &layer.up, &layer.down}) {
-      bytes += part->size();
-    }
-  }
-  return static_cast<double>(bytes);
+  return static_cast<double>(model.size() - (model.own_output ? model.embeddings.size() : 0));
 }
 
 double middle(std::vector<double> values) {

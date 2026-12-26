@@ -26,6 +26,7 @@ Reply metrics(const Engine& engine) {
   const EngineStatus status = engine.status();
   return {{"running", status.running},
           {"waiting", status.waiting},
+          {"cache_blocks", {{"used", status.cache_used}, {"kept", status.cache_kept}, {"total", status.cache_total}}},
           {"tokens_per_second", number(latest.tokens_per_second)},
           {"prompt_tokens_per_second", number(latest.prompt_tokens_per_second)},
           {"token_seconds", numbers(latest.token_seconds)},
