@@ -2,7 +2,7 @@
 
 Homefire is a private AI chat app that runs entirely on your own computer. The engine that runs the model is written from scratch in C++20, with no inference library underneath.
 
-**Status: early.** You can chat in the app or in the terminal. A live view of the engine is still missing, and the largest model needs more memory than many computers have.
+**Status: early.** You can chat in the app or in the terminal. A live view of the engine is still missing.
 
 ## Build it on a Mac
 
@@ -47,9 +47,9 @@ The first time, the app offers you a model to download. After that it loads the 
 
 | Model | Download | Memory | Meant for |
 |---|---|---|---|
-| [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | 271 MB | 0.5 GB | Development and tests. Fast, but its answers are poor |
-| [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) | 726 MB | 1.3 GB | Computers with little memory |
-| [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | 6.4 GB | Real chatting |
+| [SmolLM2-135M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-135M-Instruct) | 271 MB | 0.1 GB | Development and tests. Fast, but its answers are poor |
+| [SmolLM2-360M-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) | 726 MB | 0.4 GB | Computers with little memory |
+| [SmolLM2-1.7B-Instruct](https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct) | 3.42 GB | 1.8 GB | Real chatting |
 
 All three come from Hugging Face under the Apache 2.0 license. Their files are never stored in this repository. On your computer they are in `~/Library/Application Support/Homefire/models`.
 
@@ -62,7 +62,7 @@ At the bottom left are two more pages:
 - **Models** shows what each model needs and whether it fits your computer. You can download, use and delete them there. A download can be paused, and goes on from the same place.
 - **Settings** has your own instructions for the model, how adventurous its answers are, how long they can get, and day or night. Each setting explains itself, and all of them can be reset.
 
-Before the first word appears, the model has to read the whole chat. A MacBook with an M2 chip reads about 1,000 tokens per second and writes about 105. [Measured results](docs/results.md) has all numbers, and shows where the time goes.
+Before the first word appears, the model has to read the whole chat. A MacBook with an M2 chip and 8 GB of memory reads about 1,300 tokens per second with the smallest model and writes about 270. With the largest one, it reads about 100 and writes about 30. [Measured results](docs/results.md) has all numbers, and shows where the time goes.
 
 ## Ask a question in the terminal
 
@@ -73,14 +73,14 @@ Before the first word appears, the model has to read the whole chat. A MacBook w
 The answer appears word by word. This is one of them, on a MacBook with an M2 chip:
 
 ```text
-The capital of France is Paris. It is a city known for its historical landmarks, culture, and cultural institutions. Paris is a major global city, and it is the political, economic, and cultural center of France.
+The capital of France is Paris.
 
-44 tokens at 109.0 per second, the first one after 0.04 s. The prompt has 37 tokens. --seed 7 gives this answer again.
+7 tokens at 293.8 per second, the first one after 0.03 s. The prompt has 37 tokens. --seed 7 gives this answer again.
 ```
 
 This is the smallest model, so expect wrong and odd answers. If it isn't on your computer yet, `./build/homefire download SmolLM2-135M-Instruct` gets it. `./build/homefire chat --help` lists the settings, such as the temperature and the longest answer.
 
-The engine keeps every weight as a 32-bit number for now. That way the 1.7B model takes up 6.4 GB of memory, which is too much for a computer with 8 GB, so Homefire refuses to load it there. This will change once the engine can use smaller numbers.
+The engine packs the weights of a model into 8 bits each. `--bits 4` makes them smaller and faster, but the answers get worse. `--bits 32` keeps them exact, and then the 1.7B model takes up 6.4 GB of memory, which is too much for a computer with 8 GB, so Homefire refuses to load it there. [Measured results](docs/results.md) shows what each choice costs.
 
 ## Let other programs use it
 

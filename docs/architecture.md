@@ -74,13 +74,23 @@ Each core can also do more in the same time. Processors have vector instructions
 
 When the program starts, it asks the processor what it can do, and takes the fastest version. `--instructions plain` overrules that for `chat`, `serve` and `measure`.
 
-Only four loops have such versions: multiplying with the weights and comparing tokens (both are dot products), mixing the values of earlier tokens, turning scores into shares, and the activation function. `neon` and `avx2` share [the same code](../engine/include/cpu/vectors.h). [`neon.cpp`](../engine/src/cpu/neon.cpp) and [`avx2.cpp`](../engine/src/cpu/avx2.cpp) only say what eight numbers side by side are on their processor, and how to add or multiply them.
+Only a few loops have such versions: multiplying with the weights and comparing tokens (both are dot products), mixing the values of earlier tokens, turning scores into shares, and the activation function. `neon` and `avx2` share [the same code](../engine/include/cpu/vectors.h). [`neon.cpp`](../engine/src/cpu/neon.cpp) and [`avx2.cpp`](../engine/src/cpu/avx2.cpp) only say what eight numbers side by side are on their processor, and how to add or multiply them.
 
 The largest part of the gain comes from working on several rows at a time. While reading, four rows of weights meet two tokens at once. So each number that is fetched from memory is used more than once, and the processor always has something to add while earlier additions are still on their way.
 
 The versions round a little differently, so their results differ in the last digits. The tests compare each of them with Python, at every step and with the same limits. Within one version, a number comes out the same down to the last bit, no matter how the work was cut into pieces.
 
-`avx2` hasn't run on a real Intel or AMD processor yet. It compiles for them, and it passed the tests on a Mac with its instructions imitated one by one.
+`avx2` hasn't run on a real Intel or AMD processor yet. It compiles for them, and it passed the tests on a Mac with its instructions imitated one by one. The loops for 8 and 4 bits have only been compiled for it, not run.
+
+## Smaller numbers
+
+The files of the models hold 16 bits for every weight. The engine usually packs them into 8 while it loads a model, and `--bits` chooses 4 or 32 instead. Every token that is written needs the whole model from memory once, so a smaller model is also a faster one.
+
+[Packed weights](../engine/src/cpu/weights.cpp) come in blocks of 32 numbers. A block has one scale, stored with 32 bits, and its numbers are small whole numbers that say how many times the scale they are. With 8 bits, the scale is chosen so that the largest number of the block becomes 127. With 4 bits there are only 16 steps, so the engine tries 17 scales for each block and keeps the one with the smallest error. The embeddings, which also score every next token, always keep at least 8 bits.
+
+Before a multiplication, the inputs are packed into 8 bits in the same way. Then the processor only has to multiply small whole numbers, which its vector instructions do 16 or 32 at a time. The products of a block are added up exactly, and only their sum becomes an ordinary number again. The cache of earlier tokens stays at 32 bits.
+
+Such a model no longer gives exactly the numbers of the original, so the comparisons with Python use 32 bits. What the others lose is measured instead: `homefire compare` lets a model read a text with 32, 8 and 4 bits, and shows how often the likeliest next token is the same.
 
 `homefire measure` shows how fast a model runs and where the time goes. [Measured results](results.md) has the numbers.
 

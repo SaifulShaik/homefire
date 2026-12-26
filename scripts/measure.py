@@ -1,8 +1,9 @@
 """Measures how fast the engine is on this computer and writes docs/results.md.
 
-    python3 scripts/measure.py models/SmolLM2-135M-Instruct
+    python3 scripts/measure.py models/SmolLM2-135M-Instruct models/SmolLM2-1.7B-Instruct
 
-Takes about a minute. Close other programs first, because they slow it down too.
+The first model is measured with all settings, the others only with the usual ones. Takes about two
+minutes for a small model, and about three more for the 1.7B model. Close other programs first, because they slow it down too.
 """
 
 import argparse
@@ -45,14 +46,21 @@ def computer():
 
 
 def usual_choices():
-    """The number of threads and the instructions the engine takes by itself."""
+    """The number of threads, the instructions and the bits the engine takes by itself."""
     help_text = " ".join(output_of(ENGINE, "measure", "--help").split())
-    return int(re.search(r"cores to use\. Usually (\d+)", help_text)[1]), re.search(r"for the math\. Usually (\w+)", help_text)[1]
+    return (int(re.search(r"cores to use\. Usually (\d+)", help_text)[1]),
+            re.search(r"for the math\. Usually (\w+)", help_text)[1],
+            int(re.search(r"less exact\. Usually (\d+)", help_text)[1]))
 
 
-def measure(model, threads, instructions, rounds):
-    options = ["--threads", str(threads), "--instructions", instructions, "--rounds", str(rounds), "--json"]
+def measure(model, setting, rounds):
+    threads, instructions, bits = setting
+    options = ["--threads", str(threads), "--instructions", instructions, "--bits", str(bits), "--rounds", str(rounds), "--json"]
     return json.loads(output_of(ENGINE, "measure", "--model", model, *options))
+
+
+def compare(model):
+    return json.loads(output_of(ENGINE, "compare", "--model", model, "--text", PROJECT / "docs" / "architecture.md", "--json"))
 
 
 def table(header, rows):
@@ -62,47 +70,65 @@ def table(header, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("model", type=Path, help="the folder of the model")
+    parser.add_argument("models", type=Path, nargs="+", help="the folders of the models")
     parser.add_argument("--rounds", type=int, default=3)
     arguments = parser.parse_args()
+    main_model, *others = arguments.models
 
-    threads, instructions = usual_choices()
-    first, usual = (1, "plain"), (threads, instructions)
-    settings = [first, (threads, "plain"), *((count, instructions) for count in sorted({1, threads, os.cpu_count()}))]
+    usual = threads, instructions, bits = usual_choices()
+    first = (1, "plain", 32)
+    # Each row changes one thing.
+    settings = [first, (threads, "plain", 32), (threads, instructions, 32), usual, (threads, instructions, 4),
+                (1, instructions, bits), (os.cpu_count(), instructions, bits)]
     settings = list(dict.fromkeys(settings))  # without repeating any, if the plain instructions are all there is
-    found = {setting: [] for setting in settings}
+    jobs = [(main_model, setting) for setting in settings]
+    jobs += [(model, (threads, instructions, fewer)) for model in others for fewer in (8, 4)]
+    found = {job: [] for job in jobs}
     # Once up and once down, so that a computer that gets warm or busy doesn't favour one of them.
-    for setting in settings + settings[::-1]:
-        print("{} threads, {} instructions".format(*setting), flush=True)
-        found[setting].append(measure(arguments.model, *setting, arguments.rounds))
+    for job in jobs + jobs[::-1]:
+        print("{}: {} threads, {} instructions, {} bits".format(job[0].name, *job[1]), flush=True)
+        found[job].append(measure(*job, arguments.rounds))
+    print("Comparing the answers", flush=True)
+    losses = {model: compare(model) for model in arguments.models}
 
-    def speed(setting, what):
-        return statistics.median(value for run in found[setting] for value in run[what])
+    def speed(job, what):
+        return statistics.median(value for run in found[job] for value in run[what])
 
     def row(setting):
-        name = f"{setting[0]}, {setting[1]}" + (" (the usual choice here)" if setting == usual else "")
-        return [name] + [f"{speed(setting, what):.0f} ({speed(setting, what) / speed(first, what):.1f}x)" for what in ("reading", "writing")]
+        job = (main_model, setting)
+        name = "{}, {}, {} bits".format(*setting) + (" (the usual choice here)" if setting == usual else "")
+        return [name] + [f"{speed(job, what):.0f} ({speed(job, what) / speed((main_model, first), what):.1f}x)" for what in ("reading", "writing")]
 
     def share(setting, what, part):
-        return f"{100 * statistics.mean(run[what][part] for run in found[setting]):.0f}%"
+        return f"{100 * statistics.mean(run[what][part] for run in found[main_model, setting]):.0f}%"
 
-    def spread(setting, what):
-        values = [value for run in found[setting] for value in run[what]]
+    def spread(job, what):
+        values = [value for run in found[job] for value in run[what]]
         return (max(values) - min(values)) / statistics.median(values)
 
-    widest = max(spread(setting, what) for setting in settings for what in ("reading", "writing"))
-    test = found[usual][0]
+    widest = max(spread(job, what) for job in jobs for what in ("reading", "writing"))
     memory = max(run["memory_bytes_per_second"] for runs in found.values() for run in runs)
-    limit = memory / test["bytes_per_token"]
+
+    def loss_rows(model):
+        rows = []
+        for loss in losses[model]:
+            job = (model, (threads, instructions, loss["bits"]))
+            size = found[job][0]["bytes_per_token"]
+            rows.append([f"{model.name}, {loss['bits']} bits", f"{loss['gigabytes']:.2f} GB", f"{speed(job, 'reading'):.0f}",
+                         f"{speed(job, 'writing'):.0f}", f"{memory / size:.0f}",
+                         f"{100 * loss['same_likeliest_token']:.1f}%" + ("" if loss["compared_with"] == 32 else " of 8 bits"),
+                         f"{100 * loss['chance']:.2f}%"])
+        return rows
+
+    test = found[main_model, usual][0]
     conditions = {
-        "Model": f"{arguments.model.name}, float32",
         **computer(),
         "Engine": output_of(ENGINE, "--version"),
         "Test": f"Read {test['read_tokens']} tokens, then write {test['written_tokens']}. Middle of {2 * arguments.rounds} rounds",
         "Date": datetime.date.today().isoformat(),
     }
     parts = list(test["reading_parts"])
-    parts.sort(key=lambda part: -found[first][0]["writing_parts"][part])
+    parts.sort(key=lambda part: -found[main_model, first][0]["writing_parts"][part])
     columns = [(what, setting) for what in ("Reading", "Writing") for setting in (first, usual)]
 
     text = f"""# Measured results
@@ -110,30 +136,37 @@ def main():
 One script makes this whole page, so anybody can repeat it:
 
 ```bash
-python3 scripts/measure.py models/{arguments.model.name}
+python3 scripts/measure.py {" ".join("models/" + model.name for model in arguments.models)}
 ```
 
 {table(["", ""], [[name, value] for name, value in conditions.items()]).replace("---:", "---")}
 
-## Speed
+## Models and bits
 
-In tokens per second. Reading is what the model does with a question before the first word appears. Writing is the answer itself.
+The original weights are 16-bit numbers. The engine can calculate with them as 32-bit numbers, which loses nothing, or pack them into 8 or 4 bits. {bits} is the usual choice. All rows use {threads} threads and {instructions} instructions. Speeds are in tokens per second.
 
-{table(["Threads and instructions", "Reading", "Writing"], [row(setting) for setting in settings])}
+{table(["Model", "Memory", "Reading", "Writing", "Writing at most", "Same likeliest token", "Chance of the right one"], [line for model in arguments.models for line in loss_rows(model)])}
+
+- **Reading** is what the model does with a question before the first word appears. **Writing** is the answer itself.
+- **Writing at most** is what the memory allows. Every token needs the whole model once, and the memory of this computer delivers at most {memory / 1e9:.0f} GB per second to all cores together.
+- **Same likeliest token** says how often the token the model would pick is the same as with 32 bits, over {losses[main_model][0]["tokens"]} tokens of [architecture.md](architecture.md).{" A model that doesn't fit into the memory with 32 bits is compared with 8 bits instead." if any(model_losses[0]["bits"] != 32 for model_losses in losses.values()) else ""}
+- **Chance of the right one** is how likely the model thought the token that really comes next in this text (geometric mean). It shows whether a different choice is also a worse one.
+
+## Speed, one change at a time
+
+With {main_model.name}, in tokens per second.
+
+{table(["Threads, instructions, bits", "Reading", "Writing"], [row(setting) for setting in settings])}
 
 Single rounds of the same row were up to {100 * widest:.0f}% apart, because other programs use the computer too. So small differences between two rows mean nothing.
 
 "Plain" is code without any special instructions, for processors that have none of those the engine knows. The compiler still finds some use for vector instructions in it by itself.
 
-With every number of threads, the answers are the same down to the last bit. Between the instructions there are tiny rounding differences. A test compares each of them with the original model in Python, with the same limit for all.
+With every number of threads, the answers are the same down to the last bit. Between the instructions there are tiny rounding differences. With 32 bits, a test compares each of them with the original model in Python, with the same limit for all.
 
 ## Where the time goes
 
-{table([""] + [f"{what}: {setting[0]}, {setting[1]}" for what, setting in columns], [[part] + [share(setting, what.lower() + "_parts", part) for what, setting in columns] for part in parts])}
-
-## Why writing gains less
-
-For every token it writes, the engine needs all {test["bytes_per_token"] / 1e9:.2f} GB of the model once. The memory of this computer delivers at most {memory / 1e9:.0f} GB per second, to all cores together. That makes {limit:.0f} tokens per second the most that is possible, and the engine reaches {speed(usual, "writing"):.0f}, which is {100 * speed(usual, "writing") / limit:.0f}% of it. Only smaller numbers in the model can raise this limit.
+{table([""] + ["{}: {}, {}, {} bits".format(what, *setting) for what, setting in columns], [[part] + [share(setting, what.lower() + "_parts", part) for what, setting in columns] for part in parts])}
 
 When reading, up to 32 tokens share one trip through the model, so there the processor is what counts: its cores, and how much each of them does at once.
 """
