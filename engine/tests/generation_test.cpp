@@ -29,13 +29,15 @@ class GreedyAnswer : public PromptTest {};
 TEST_P(GreedyAnswer, IsTheSameAsPythons) {
   const LoadedModel loaded(folder());
   const auto expected = tokens<TokenId>("greedy_tokens");
-  Generation answer(loaded, tokens<TokenId>("token_ids"), greedy(expected.size()));
-  finish(answer);
-  const std::vector<TokenId> found(answer.tokens().begin(), answer.tokens().end());
-  const auto same = static_cast<std::size_t>(std::ranges::mismatch(found, expected).in1 - found.begin());
-  EXPECT_EQ(found, expected) << "the first " << same << " tokens are the same. Python's likeliest next token was "
-                             << answers().at("greedy_gaps").floats.at(std::min(same, expected.size() - 1)) << " ahead";
-  EXPECT_EQ(answer.finish_reason(), FinishReason::length);
+  with_all_instructions([&] {
+    Generation answer(loaded, tokens<TokenId>("token_ids"), greedy(expected.size()));
+    finish(answer);
+    const std::vector<TokenId> found(answer.tokens().begin(), answer.tokens().end());
+    const auto same = static_cast<std::size_t>(std::ranges::mismatch(found, expected).in1 - found.begin());
+    EXPECT_EQ(found, expected) << "the first " << same << " tokens are the same. Python's likeliest next token was "
+                               << answers().at("greedy_gaps").floats.at(std::min(same, expected.size() - 1)) << " ahead";
+    EXPECT_EQ(answer.finish_reason(), FinishReason::length);
+  });
 }
 
 // The whole text goes through the model at once, so nothing that was worked out earlier is used again.

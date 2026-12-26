@@ -22,6 +22,12 @@ set_tests_properties(explains_a_wrong_option PROPERTIES PASS_REGULAR_EXPRESSION 
 add_test(NAME measures_speed COMMAND homefire measure --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied
   --read 40 --write 4 --rounds 2 --threads 2)
 set_tests_properties(measures_speed PROPERTIES PASS_REGULAR_EXPRESSION "Reading +[0-9.]+ tokens per second.*Writing +[0-9.]+ tokens.*Multiplying with the weights +[0-9.]+%")
+add_test(NAME measures_speed_with_plain_instructions COMMAND homefire measure
+  --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --read 40 --write 4 --rounds 2 --threads 2 --instructions plain)
+set_tests_properties(measures_speed_with_plain_instructions PROPERTIES PASS_REGULAR_EXPRESSION "With 2 threads and plain instructions")
+add_test(NAME refuses_unknown_instructions COMMAND homefire measure
+  --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --instructions mmx)
+set_tests_properties(refuses_unknown_instructions PROPERTIES PASS_REGULAR_EXPRESSION "instructions: mmx not in {.*plain}")
 add_test(NAME refuses_no_threads_at_all COMMAND homefire measure --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --threads 0)
 set_tests_properties(refuses_no_threads_at_all PROPERTIES WILL_FAIL TRUE)
 
@@ -33,6 +39,7 @@ add_executable(homefire_tests
   files_test.cpp
   forward_test.cpp
   generation_test.cpp
+  instructions_test.cpp
   math_test.cpp
   model_files_test.cpp
   models_api_test.cpp

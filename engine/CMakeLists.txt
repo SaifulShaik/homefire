@@ -63,7 +63,10 @@ add_library(homefire_engine STATIC
   src/core/utf8.cpp
   src/core/version.cpp
   src/core/workers.cpp
+  src/cpu/avx2.cpp
+  src/cpu/instructions.cpp
   src/cpu/math.cpp
+  src/cpu/neon.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
   src/loader/downloader.cpp
@@ -97,17 +100,22 @@ target_link_libraries(homefire_engine
   PUBLIC Threads::Threads
   PRIVATE CURL::libcurl httplib::httplib nlohmann_json::nlohmann_json)
 
+# Only this one file, so that the program still runs on processors without these instructions.
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
+  set_source_files_properties(src/cpu/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")
+endif()
+
 # Set on this one file so that a new version number doesn't rebuild the whole engine.
 set_source_files_properties(src/core/version.cpp PROPERTIES
   COMPILE_DEFINITIONS "HOMEFIRE_VERSION=\"${PROJECT_VERSION}\"")
 
 add_executable(homefire
   src/cli/chat_command.cpp
+  src/cli/computing_options.cpp
   src/cli/download_command.cpp
   src/cli/main.cpp
   src/cli/measure_command.cpp
   src/cli/serve_command.cpp
-  src/cli/threads_option.cpp
   src/cli/tokens_command.cpp)
 target_link_libraries(homefire PRIVATE homefire_engine CLI11::CLI11 nlohmann_json::nlohmann_json)
 

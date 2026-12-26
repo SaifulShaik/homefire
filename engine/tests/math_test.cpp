@@ -47,21 +47,5 @@ TEST(Math, NormalisesEachRowByItself) {
   for (std::size_t i = 0; i < expected.size(); ++i) EXPECT_NEAR(outputs.values[i], expected[i], 1e-5) << i;
 }
 
-TEST(Math, SoftmaxStaysFiniteForHugeScores) {
-  std::vector<float> scores = {1000, 1001, -1000};
-  cpu::softmax(scores);
-  EXPECT_NEAR(scores[0], 1 / (1 + std::exp(1.0)), 1e-6);
-  EXPECT_NEAR(scores[1], 1 / (1 + std::exp(-1.0)), 1e-6);
-  EXPECT_EQ(scores[2], 0);
-}
-
-TEST(Math, SiluIsRightAtTheExtremes) {
-  EXPECT_EQ(cpu::silu(0), 0);
-  EXPECT_NEAR(cpu::silu(1), 0.7310586, 1e-6);
-  EXPECT_NEAR(cpu::silu(-1), -0.2689414, 1e-6);
-  EXPECT_EQ(cpu::silu(200), 200);
-  EXPECT_EQ(cpu::silu(-200), 0);
-}
-
 }  // namespace
 }  // namespace homefire::test

@@ -1,6 +1,7 @@
 #include "cli/commands.h"
 #include "core/error.h"
 #include "core/workers.h"
+#include "cpu/instructions.h"
 #include "loader/catalog.h"
 #include "model/forward.h"
 #include "sched/generation.h"
@@ -102,22 +103,15 @@ Breakdown measure_parts(const Model& model, const Arguments& arguments) {
   return breakdown;
 }
 
-// How many bytes per second the memory delivers when all threads only read numbers and add them up.
+// How many bytes per second the memory delivers when the engine reads it like it reads the model while writing.
 double measure_memory() {
-  const std::vector<float> numbers(std::size_t{1} << 26, 1.0f);  // 256 MB, far more than fits into any cache
+  cpu::Matrix numbers(1 << 15, 1 << 11), input(1, 1 << 11);  // 256 MB, far more than fits into any cache
+  std::ranges::fill(numbers.values, 1.0f);  // untouched memory could be fetched faster than real numbers
   double fastest = 0;
   for (int round = 0; round < 5; ++round) {
-    std::vector<float> sums(numbers.size() >> 16);
     const auto start = Clock::now();
-    workers().share(sums.size(), [&](std::size_t first, std::size_t end) {
-      for (std::size_t i = first; i < end; ++i) {
-        const auto part = std::span(numbers).subspan(i << 16, 1 << 16);
-        sums[i] = cpu::dot(part, part);
-      }
-    });
-    const double seconds = seconds_since(start);
-    // Using the result keeps the compiler from leaving out the whole calculation.
-    if (sums.front() > 0) fastest = std::max(fastest, static_cast<double>(numbers.size() * sizeof(float)) / seconds);
+    cpu::multiply(numbers, input);
+    fastest = std::max(fastest, static_cast<double>(numbers.values.size() * sizeof(float)) / seconds_since(start));
   }
   return fastest;
 }
@@ -152,6 +146,7 @@ void print(const Speeds& speeds, const Breakdown& breakdown, double memory, doub
     std::cout << std::format("{} {:8.1f} tokens per second   (slowest round {:.1f}, fastest {:.1f})\n", what,
                              middle(values), slowest, fastest);
   };
+  std::cout << std::format("With {} threads and {} instructions\n\n", workers().count(), cpu::instructions().name);
   line("Reading", speeds.reading);
   line("Writing", speeds.writing);
   const auto reading = shares(breakdown.reading), writing = shares(breakdown.writing);
@@ -177,6 +172,7 @@ int measure(const Arguments& arguments) {
   const double per_token = bytes_per_token(model);
   if (arguments.json) {
     std::cout << nlohmann::json{{"threads", workers().count()},
+                                {"instructions", cpu::instructions().name},
                                 {"read_tokens", arguments.read},
                                 {"written_tokens", arguments.write},
                                 {"reading", speeds.reading},
@@ -202,7 +198,7 @@ void add_measure_command(CLI::App& app, std::function<int()>& run) {
   command->add_option("--write", arguments->write, "How many tokens to write")->check(at_least_one)->capture_default_str();
   command->add_option("--rounds", arguments->rounds, "How often to repeat it. The middle result counts")
       ->check(at_least_one)->capture_default_str();
-  add_threads_option(*command);
+  add_computing_options(*command);
   command->add_flag("--json", arguments->json, "Print every round, for other programs");
   command->callback([arguments, &run] { run = [arguments] { return measure(*arguments); }; });
 }

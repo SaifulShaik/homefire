@@ -84,7 +84,7 @@ void add_chat_command(CLI::App& app, std::function<int()>& run) {
   command->add_option("--max-tokens", options.max_tokens, "Cut the answer off after this many tokens")->capture_default_str();
   command->add_option("--stop", options.stop_strings, "End the answer before this text. Can be used more than once")
       ->allow_extra_args(false);
-  add_threads_option(*command);
+  add_computing_options(*command);
   command->callback([arguments, &run] { run = [arguments] { return chat(*arguments); }; });
 }
 

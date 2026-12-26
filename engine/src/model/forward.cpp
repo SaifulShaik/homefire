@@ -2,6 +2,7 @@
 
 #include "core/error.h"
 #include "core/workers.h"
+#include "cpu/instructions.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,23 +51,31 @@ Matrix attention(const ModelConfig& config, const Layer& layer, const Rotation& 
   Matrix mixed(input.rows, heads * size);
   Matrix all_shares(heads * input.rows, earlier + input.rows);
   const float scale = 1.0f / std::sqrt(static_cast<float>(size));
-  workers().share(all_shares.rows, [&](std::size_t first, std::size_t end) {
+  // One piece of work is one head for a few tokens at once, because comparing them together is faster.
+  constexpr std::size_t together = 8;
+  const std::size_t groups = (input.rows + together - 1) / together;
+  workers().share(heads * groups, [&](std::size_t first, std::size_t end) {
     for (std::size_t i = first; i < end; ++i) {
-      const std::size_t head = i / input.rows;
-      const std::size_t token = i % input.rows;
+      const std::size_t head = i / groups;
       // Several neighbouring query heads can share one key/value head.
       const std::size_t shared_head = head * key_value_heads / heads;
-      // A token sees itself and everything before it, but nothing after it.
-      const auto shares = all_shares.row(i).first(earlier + token + 1);
-      for (std::size_t other = 0; other < shares.size(); ++other) {
-        shares[other] = cpu::dot(part(query.row(token), head), part(cache.keys.row(other), shared_head)) * scale;
+      const std::size_t first_token = i % groups * together;
+      const std::size_t tokens = std::min(together, input.rows - first_token);
+      const std::size_t compared = earlier + first_token + tokens;
+      cpu::instructions().dots({part(cache.keys.row(0), shared_head).data(), compared, cache.keys.columns},
+                               {part(query.row(first_token), head).data(), tokens, query.columns}, size,
+                               all_shares.row(head * input.rows + first_token).data(), all_shares.columns);
+      for (std::size_t token = first_token; token < first_token + tokens; ++token) {
+        // A token sees itself and everything before it, but nothing after it.
+        const auto row = all_shares.row(head * input.rows + token).first(compared);
+        const auto shares = row.first(earlier + token + 1);
+        std::ranges::fill(row.subspan(shares.size()), 0.0f);
+        for (float& share : shares) share *= scale;
+        cpu::softmax(shares);
       }
-      cpu::softmax(shares);
-      const auto result = part(mixed.row(token), head);
-      for (std::size_t other = 0; other < shares.size(); ++other) {
-        const auto taken = part(cache.values.row(other), shared_head);
-        for (std::size_t number = 0; number < size; ++number) result[number] += shares[other] * taken[number];
-      }
+      cpu::instructions().mix({all_shares.row(head * input.rows + first_token).data(), tokens, all_shares.columns},
+                              {part(cache.values.row(0), shared_head).data(), compared, cache.values.columns}, size,
+                              part(mixed.row(first_token), head).data(), mixed.columns);
     }
   });
   show(observer, "attention_weights", all_shares);
@@ -81,7 +90,8 @@ Matrix feed_forward(const Layer& layer, const Matrix& input, const StepObserver&
   show(observer, "gate", gate);
   show(observer, "up", gated);
   workers().share(gated.values.size(), [&](std::size_t first, std::size_t end) {
-    for (std::size_t i = first; i < end; ++i) gated.values[i] *= cpu::silu(gate.values[i]);
+    cpu::multiply_by_silu(std::span(gated.values).subspan(first, end - first),
+                          std::span(gate.values).subspan(first, end - first));
   });
   show(observer, "gated", gated);
   return cpu::multiply(layer.down, gated);

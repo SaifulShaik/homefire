@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cpu/instructions.h"
 #include "support/reference.h"
 
 #include <filesystem>
@@ -10,6 +11,17 @@
 #include <vector>
 
 namespace homefire::test {
+
+// Does a check with every version of the innermost loops that this processor can run.
+template <typename Check>
+void with_all_instructions(Check check) {
+  for (const cpu::Instructions* version : cpu::available_instructions()) {
+    SCOPED_TRACE(version->name);
+    cpu::set_instructions(version->name);
+    check();
+  }
+  cpu::set_instructions(cpu::available_instructions().front()->name);
+}
 
 // A model to test with, together with its known-correct answers from scripts/make_reference.py.
 struct TestModel {

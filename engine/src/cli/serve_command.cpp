@@ -98,7 +98,7 @@ void add_serve_command(CLI::App& app, std::function<int()>& run) {
   command->add_option("--model", arguments->model, "The model to load, by name or by the folder it is in");
   command->add_option("--port", arguments->port, "The port to listen on. 0 takes any free one")
       ->check(CLI::Range(0, 65535))->capture_default_str();
-  add_threads_option(*command);
+  add_computing_options(*command);
   // Safe with any address, because every file has to match the checksum that is built into this program.
   command->add_option("--mirror", arguments->mirror, "Download models from this copy of https://huggingface.co instead");
   command->callback([arguments, &run] { run = [arguments] { return serve(arguments->model, arguments->port, arguments->open, arguments->mirror); }; });

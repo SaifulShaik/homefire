@@ -8,8 +8,8 @@ class App;
 
 namespace homefire {
 
-// Adds --threads to a command that runs a model.
-void add_threads_option(CLI::App& command);
+// Adds --threads and --instructions to a command that runs a model.
+void add_computing_options(CLI::App& command);
 
 // Each of these adds one command to the program. If the user asks for that command, `run` is set to
 // the function that carries it out and returns the program's exit code.

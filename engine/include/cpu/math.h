@@ -36,7 +36,8 @@ Matrix rms_norm(const Matrix& inputs, std::span<const float> weights, float epsi
 // Turns scores into shares: all are positive, they add up to 1, and a higher score gets a larger share.
 void softmax(std::span<float> scores);
 
-// The activation function: close to x for large x, close to 0 for very negative x, smooth in between.
-float silu(float x);
+// Multiplies every number by the activation function of its gate. This function (SiLU) is close to x for large
+// x, close to 0 for very negative x, and smooth in between.
+void multiply_by_silu(std::span<float> numbers, std::span<const float> gates);
 
 }  // namespace homefire::cpu
