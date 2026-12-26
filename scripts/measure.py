@@ -44,8 +44,14 @@ def computer():
     }
 
 
-def measure(model, threads, rounds):
-    options = ["--threads", str(threads), "--rounds", str(rounds), "--json"]
+def usual_choices():
+    """The number of threads and the instructions the engine takes by itself."""
+    help_text = " ".join(output_of(ENGINE, "measure", "--help").split())
+    return int(re.search(r"cores to use\. Usually (\d+)", help_text)[1]), re.search(r"for the math\. Usually (\w+)", help_text)[1]
+
+
+def measure(model, threads, instructions, rounds):
+    options = ["--threads", str(threads), "--instructions", instructions, "--rounds", str(rounds), "--json"]
     return json.loads(output_of(ENGINE, "measure", "--model", model, *options))
 
 
@@ -60,35 +66,44 @@ def main():
     parser.add_argument("--rounds", type=int, default=3)
     arguments = parser.parse_args()
 
-    usual = int(re.search(r"Usually (\d+) on this computer", output_of(ENGINE, "measure", "--help").replace("\n", " "))[1])
-    counts = sorted({1, 2, usual, os.cpu_count()})
-    found = {count: [] for count in counts}
+    threads, instructions = usual_choices()
+    first, usual = (1, "plain"), (threads, instructions)
+    settings = [first, (threads, "plain"), *((count, instructions) for count in sorted({1, threads, os.cpu_count()}))]
+    settings = list(dict.fromkeys(settings))  # without repeating any, if the plain instructions are all there is
+    found = {setting: [] for setting in settings}
     # Once up and once down, so that a computer that gets warm or busy doesn't favour one of them.
-    for count in counts + counts[::-1]:
-        print(f"{count} threads", flush=True)
-        found[count].append(measure(arguments.model, count, arguments.rounds))
+    for setting in settings + settings[::-1]:
+        print("{} threads, {} instructions".format(*setting), flush=True)
+        found[setting].append(measure(arguments.model, *setting, arguments.rounds))
 
-    def speed(count, what):
-        return statistics.median(value for run in found[count] for value in run[what])
+    def speed(setting, what):
+        return statistics.median(value for run in found[setting] for value in run[what])
 
-    def speed_cell(count, what):
-        return f"{speed(count, what):.0f} ({speed(count, what) / speed(1, what):.1f}x)"
+    def row(setting):
+        name = f"{setting[0]}, {setting[1]}" + (" (the usual choice here)" if setting == usual else "")
+        return [name] + [f"{speed(setting, what):.0f} ({speed(setting, what) / speed(first, what):.1f}x)" for what in ("reading", "writing")]
 
-    def share(count, what, part):
-        return f"{100 * statistics.mean(run[what][part] for run in found[count]):.0f}%"
+    def share(setting, what, part):
+        return f"{100 * statistics.mean(run[what][part] for run in found[setting]):.0f}%"
 
-    first = found[usual][0]
+    def spread(setting, what):
+        values = [value for run in found[setting] for value in run[what]]
+        return (max(values) - min(values)) / statistics.median(values)
+
+    widest = max(spread(setting, what) for setting in settings for what in ("reading", "writing"))
+    test = found[usual][0]
     memory = max(run["memory_bytes_per_second"] for runs in found.values() for run in runs)
-    limit = memory / first["bytes_per_token"]
-    settings = {
+    limit = memory / test["bytes_per_token"]
+    conditions = {
         "Model": f"{arguments.model.name}, float32",
         **computer(),
         "Engine": output_of(ENGINE, "--version"),
-        "Test": f"Read {first['read_tokens']} tokens, then write {first['written_tokens']}. Middle of {2 * arguments.rounds} rounds",
+        "Test": f"Read {test['read_tokens']} tokens, then write {test['written_tokens']}. Middle of {2 * arguments.rounds} rounds",
         "Date": datetime.date.today().isoformat(),
     }
-    parts = list(first["reading_parts"])
-    parts.sort(key=lambda part: -found[1][0]["writing_parts"][part])
+    parts = list(test["reading_parts"])
+    parts.sort(key=lambda part: -found[first][0]["writing_parts"][part])
+    columns = [(what, setting) for what in ("Reading", "Writing") for setting in (first, usual)]
 
     text = f"""# Measured results
 
@@ -98,25 +113,29 @@ One script makes this whole page, so anybody can repeat it:
 python3 scripts/measure.py models/{arguments.model.name}
 ```
 
-{table(["", ""], [[name, value] for name, value in settings.items()]).replace("---:", "---")}
+{table(["", ""], [[name, value] for name, value in conditions.items()]).replace("---:", "---")}
 
 ## Speed
 
 In tokens per second. Reading is what the model does with a question before the first word appears. Writing is the answer itself.
 
-{table(["Threads", "Reading", "Writing"], [[f"{count}, the usual number here" if count == usual else str(count), speed_cell(count, "reading"), speed_cell(count, "writing")] for count in counts])}
+{table(["Threads and instructions", "Reading", "Writing"], [row(setting) for setting in settings])}
 
-The answers are exactly the same with every number of threads. A test compares them down to the last bit.
+Single rounds of the same row were up to {100 * widest:.0f}% apart, because other programs use the computer too. So small differences between two rows mean nothing.
+
+"Plain" is code without any special instructions, for processors that have none of those the engine knows. The compiler still finds some use for vector instructions in it by itself.
+
+With every number of threads, the answers are the same down to the last bit. Between the instructions there are tiny rounding differences. A test compares each of them with the original model in Python, with the same limit for all.
 
 ## Where the time goes
 
-{table(["", "Reading, 1 thread", f"Reading, {usual} threads", "Writing, 1 thread", f"Writing, {usual} threads"], [[part] + [share(count, what, part) for what in ("reading_parts", "writing_parts") for count in (1, usual)] for part in parts])}
+{table([""] + [f"{what}: {setting[0]}, {setting[1]}" for what, setting in columns], [[part] + [share(setting, what.lower() + "_parts", part) for what, setting in columns] for part in parts])}
 
 ## Why writing gains less
 
-For every token it writes, the engine needs all {first["bytes_per_token"] / 1e9:.2f} GB of the model once. The memory of this computer delivers at most {memory / 1e9:.0f} GB per second, to all cores together. That makes {limit:.0f} tokens per second the most that is possible, and the engine reaches {speed(usual, "writing"):.0f}, which is {100 * speed(usual, "writing") / limit:.0f}% of it. Only smaller numbers in the model can raise this limit.
+For every token it writes, the engine needs all {test["bytes_per_token"] / 1e9:.2f} GB of the model once. The memory of this computer delivers at most {memory / 1e9:.0f} GB per second, to all cores together. That makes {limit:.0f} tokens per second the most that is possible, and the engine reaches {speed(usual, "writing"):.0f}, which is {100 * speed(usual, "writing") / limit:.0f}% of it. Only smaller numbers in the model can raise this limit.
 
-When reading, up to 32 tokens share one trip through the model, so there the cores are what counts.
+When reading, up to 32 tokens share one trip through the model, so there the processor is what counts: its cores, and how much each of them does at once.
 """
     (PROJECT / "docs" / "results.md").write_text(text, encoding="utf-8")
     print("Written to docs/results.md")

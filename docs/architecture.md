@@ -62,6 +62,26 @@ A single token needs hundreds of such pieces of work, each only a few millionths
 
 Every number is still worked out by one thread, in the same order as before. So the results are the same down to the last bit, no matter how many threads there are, and a test makes sure of that.
 
+## Several numbers at once
+
+Each core can also do more in the same time. Processors have vector instructions, which add or multiply several numbers in one go. Which ones there are depends on the processor, so the innermost loops exist in three versions:
+
+| Name | For |
+| --- | --- |
+| `neon` | 64-bit ARM processors, such as Apple's |
+| `avx2` | Most Intel and AMD processors since about 2013, on macOS and Linux |
+| `plain` | Every other processor. Simple code without any special instructions |
+
+When the program starts, it asks the processor what it can do, and takes the fastest version. `--instructions plain` overrules that for `chat`, `serve` and `measure`.
+
+Only four loops have such versions: multiplying with the weights and comparing tokens (both are dot products), mixing the values of earlier tokens, turning scores into shares, and the activation function. `neon` and `avx2` share [the same code](../engine/include/cpu/vectors.h). [`neon.cpp`](../engine/src/cpu/neon.cpp) and [`avx2.cpp`](../engine/src/cpu/avx2.cpp) only say what eight numbers side by side are on their processor, and how to add or multiply them.
+
+The largest part of the gain comes from working on several rows at a time. While reading, four rows of weights meet two tokens at once. So each number that is fetched from memory is used more than once, and the processor always has something to add while earlier additions are still on their way.
+
+The versions round a little differently, so their results differ in the last digits. The tests compare each of them with Python, at every step and with the same limits. Within one version, a number comes out the same down to the last bit, no matter how the work was cut into pieces.
+
+`avx2` hasn't run on a real Intel or AMD processor yet. It compiles for them, and it passed the tests on a Mac with its instructions imitated one by one.
+
 `homefire measure` shows how fast a model runs and where the time goes. [Measured results](results.md) has the numbers.
 
 ## The server
