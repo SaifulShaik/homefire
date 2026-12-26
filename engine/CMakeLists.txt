@@ -102,6 +102,19 @@ target_link_libraries(homefire_engine
   PUBLIC Threads::Threads
   PRIVATE CURL::libcurl httplib::httplib nlohmann_json::nlohmann_json)
 
+# The graphics chip of a Mac. Its programs are part of ours as text, and Metal translates them when the engine starts.
+if(APPLE)
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 20)
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/gpu/kernels.metal)
+  file(READ src/gpu/kernels.metal HOMEFIRE_KERNELS)
+  configure_file(src/gpu/kernels.h.in gpu/kernels.h @ONLY)
+  target_sources(homefire_engine PRIVATE src/gpu/gpu.mm)
+  set_source_files_properties(src/gpu/gpu.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_include_directories(homefire_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gpu)
+  target_link_libraries(homefire_engine PRIVATE "-framework Metal" "-framework Foundation")
+endif()
+
 # Only this one file, so that the program still runs on processors without these instructions.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
   set_source_files_properties(src/cpu/avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mfma")

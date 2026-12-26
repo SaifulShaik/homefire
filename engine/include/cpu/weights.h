@@ -37,6 +37,12 @@ class Weights {
   std::size_t columns() const { return columns_; }
   std::uint64_t size() const { return weights_size(rows_, columns_, precision_); }
 
+  // How they are stored, for the graphics chip. `numbers` is only filled with 32 bits, the others only with fewer.
+  Precision precision() const { return precision_; }
+  const Matrix& numbers() const { return numbers_; }
+  std::span<const std::int8_t> values() const { return values_; }
+  std::span<const float> scales() const { return scales_; }
+
   // Writes out one row as ordinary numbers.
   void copy_row(std::size_t row, std::span<float> to) const;
 

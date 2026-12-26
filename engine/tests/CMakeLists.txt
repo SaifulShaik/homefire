@@ -65,6 +65,9 @@ add_executable(homefire_tests
   weights_test.cpp
   workers_test.cpp
   support/reference.cpp)
+if(APPLE)
+  target_sources(homefire_tests PRIVATE gpu_test.cpp)
+endif()
 target_include_directories(homefire_tests PRIVATE .)
 target_link_libraries(homefire_tests PRIVATE
   homefire_engine nlohmann_json::nlohmann_json httplib::httplib GTest::gtest_main)

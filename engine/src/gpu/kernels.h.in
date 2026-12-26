@@ -1,0 +1,2 @@
+// Made by CMake from kernels.metal.
+constexpr const char* kernels = R"metal(@HOMEFIRE_KERNELS@)metal";

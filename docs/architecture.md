@@ -156,7 +156,7 @@ The app's tests use it like a person would: they start the real engine with a ti
 | `loader/` | Downloading models and reading their files |
 | `tokenizer/` | Turning text into tokens and back, and the chat format |
 | `cpu/` | Math on the CPU |
-| `gpu/` | Math on the GPU |
+| `gpu/` | Math on the graphics chip of a Mac. Only its first part exists, and the engine doesn't use it yet |
 | `model/` | The forward pass |
 | `kv/` | The key/value cache |
 | `sched/` | The engine thread, and running several requests together |
