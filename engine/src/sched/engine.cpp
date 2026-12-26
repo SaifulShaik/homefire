@@ -48,6 +48,15 @@ EngineStatus Engine::status() const {
   return status;
 }
 
+std::vector<CacheSlot> Engine::cache_map() const {
+  std::shared_ptr<const CachePool> pool;
+  {
+    const std::lock_guard lock(mutex_);
+    pool = pool_;
+  }
+  return pool ? pool->map() : std::vector<CacheSlot>();
+}
+
 void Engine::load(std::string name, std::filesystem::path folder) {
   change_model(EngineStatus::State::loading, {std::move(name), std::move(folder)});
 }
@@ -189,7 +198,7 @@ void Engine::start(Question question) {
     question.options.stop_tokens = end_of_answer(loaded_->tokenizer);
     try {
       active.generation = std::make_unique<Generation>(*loaded_, chat_prompt(loaded_->tokenizer, question.messages),
-                                                       std::move(question.options), pool_);
+                                                       std::move(question.options), pool_, ++answers_);
     } catch (const TooLongError&) {
       kind = Update::Kind::too_long;
       throw;
@@ -311,7 +320,9 @@ void Engine::finish_step(Active& active, std::span<const float> scores, Step& st
   Queue<Update>& updates = active.answer->updates_;
   const std::size_t before = generation.tokens().size();
   std::string text = generation.write(scores);
-  if (!text.empty()) updates.push({Update::Kind::text, std::move(text)});
+  Update update{Update::Kind::text, std::move(text)};
+  if (generation.written()) update.tokens.push_back(*generation.written());
+  if (!update.text.empty() || !update.tokens.empty()) updates.push(std::move(update));
   step.written += generation.tokens().size() - before;
   if (before == 0 && !generation.tokens().empty()) {
     step.first_token_seconds.push_back(statistics_of(active).seconds_to_first_token);

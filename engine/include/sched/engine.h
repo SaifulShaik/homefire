@@ -38,6 +38,7 @@ class Answer {
     std::string text = {};
     FinishReason finish_reason = FinishReason::none;
     GenerationStatistics statistics = {};
+    std::vector<WrittenToken> tokens = {};  // for `text`: the tokens, if the question asks for their chances
     std::size_t dropped_messages = 0;  // for `started`: how many of the oldest ones the model won't see
   };
 
@@ -102,6 +103,9 @@ class Engine {
 
   EngineStatus status() const;
 
+  // Which answer each block of the cache belongs to.
+  std::vector<CacheSlot> cache_map() const;
+
   // What the engine did lately.
   const StepLog& steps() const { return steps_; }
 
@@ -151,6 +155,7 @@ class Engine {
   // These are only for the engine thread.
   const EngineLimits limits_;
   std::unique_ptr<LoadedModel> loaded_;
+  std::uint32_t answers_ = 0;  // so far
   std::vector<Active> running_;  // oldest first
   std::deque<Active> paused_;    // until there is enough memory again. They are all younger than the running ones
   std::thread thread_;                   // last, because it uses everything above

@@ -1,3 +1,4 @@
+#include "core/utf8.h"
 #include "server/chat_request.h"
 #include "server/endpoints.h"
 
@@ -33,11 +34,23 @@ struct ChatFormat {
   std::string model;
   std::size_t dropped_messages = 0;
 
-  Reply whole(const std::string& text, const Update& end) const {
+  // How likely each token was.
+  static Reply chances(const std::vector<WrittenToken>& tokens) {
+    Reply list = Reply::array();
+    for (const WrittenToken& token : tokens) {
+      Reply bytes = Reply::array();
+      for (const char byte : token.bytes) bytes.push_back(static_cast<unsigned char>(byte));
+      list.push_back({{"token", valid_utf8(token.bytes)}, {"logprob", token.log_chance}, {"bytes", bytes}, {"top_logprobs", Reply::array()}});
+    }
+    return {{"content", list}};
+  }
+
+  Reply whole(const std::string& text, const std::vector<WrittenToken>& tokens, const Update& end) const {
     Reply result = {{"id", id}, {"object", "chat.completion"}, {"created", created}, {"model", model}};
     result["choices"] = Reply::array({{{"index", 0},
                                       {"message", {{"role", "assistant"}, {"content", text}}},
                                       {"finish_reason", name_of(end.finish_reason)}}});
+    if (!tokens.empty()) result["choices"][0]["logprobs"] = chances(tokens);
     add_numbers(result, end.statistics);
     if (dropped_messages > 0) result["dropped_messages"] = dropped_messages;
     return result;
@@ -78,7 +91,11 @@ class AnswerStream {
     if (sent_so_far == 0) return send(sink, format_.first_chunk());
     const auto update = answer_->next(check_interval);
     if (!update) return sink.is_writable();
-    if (update->kind == Update::Kind::text) return send(sink, format_.chunk({{"content", update->text}}, nullptr));
+    if (update->kind == Update::Kind::text) {
+      Reply chunk = format_.chunk({{"content", update->text}}, nullptr);
+      if (!update->tokens.empty()) chunk["choices"][0]["logprobs"] = ChatFormat::chances(update->tokens);
+      return send(sink, chunk);
+    }
 
     bool sent = false;
     if (update->kind == Update::Kind::finished) {
@@ -152,13 +169,15 @@ void answer_chat(Engine& engine, std::atomic<int>& open_answers, const httplib::
     return;
   }
   std::string text;
+  std::vector<WrittenToken> tokens;
   while (const auto update = next()) {
     check(*update);
     if (update->kind == Update::Kind::finished) {
-      reply(response, 200, format.whole(text, *update));
+      reply(response, 200, format.whole(text, tokens, *update));
       return;
     }
     text += update->text;
+    tokens.insert(tokens.end(), update->tokens.begin(), update->tokens.end());
   }
 }
 

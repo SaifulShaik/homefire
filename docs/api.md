@@ -96,6 +96,7 @@ Answers the last message of a conversation.
 | `messages` | Needed | The conversation, oldest message first: 1 to 1,000 messages. `role` is `system`, `user` or `assistant`, and `content` is text of up to 100,000 bytes. Without a system message at the start, the model's usual one is used |
 | `model` | The loaded one | Only to make sure that it is the right one |
 | `stream` | `false` | `true` sends the answer while it is being written |
+| `logprobs` | `false` | Adds how likely the model thought each token of the answer |
 | `stream_options` | None | `{"include_usage": true}` adds the numbers to a streamed answer |
 | `temperature` | 0.2 | How adventurous the answer is, from 0 (always the likeliest token) to 2 |
 | `top_p` | 0.9 | Only use the likeliest tokens that together reach this share, from 0 to 1 |
@@ -142,6 +143,16 @@ data: [DONE]
 ```
 
 The event with the numbers only comes with `include_usage`. If something goes wrong after the start, an event with an `error` comes instead, in the form shown above, and the stream ends without `[DONE]`.
+
+### How likely each token was
+
+With `"logprobs": true`, each choice also has this, in one piece or in the parts of a stream:
+
+```json
+"logprobs": {"content": [{"token": " Paris", "logprob": -0.021, "bytes": [32, 80, 97, 114, 105, 115], "top_logprobs": []}]}
+```
+
+`logprob` is the natural logarithm of the chance that the model gave this token, before temperature, top-k and top-p. A character can consist of several tokens. Then only their `bytes` together are readable. Because of that, a part of a stream can have a token and no text yet.
 
 ### Long conversations
 
@@ -271,6 +282,16 @@ Numbers about the last minute, for the dashboard. They are worked out from the e
 | `prompt_tokens_per_second` | How fast questions are read |
 | `token_seconds` | How long a step takes that writes a token for each answer: the middle value, and the one that 99% stay below |
 | `first_token_seconds` | How long it took until an answer began, waiting included |
+
+## GET /api/cache
+
+A map of the memory for what the model remembers.
+
+```json
+{"total": 4096, "block_tokens": 16, "blocks": [[0, 7, true], [1, 8, false]]}
+```
+
+Each entry is a block that is in use: its place, the number of the answer it belongs to, and whether that answer is over and the block only stays for later questions. Answers are numbered from 1, starting when the engine starts.
 
 ## GET /api/steps
 

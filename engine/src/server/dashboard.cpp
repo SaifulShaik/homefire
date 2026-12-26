@@ -68,6 +68,11 @@ void add_dashboard(httplib::Server& server, Engine& engine) {
   server.Get("/metrics", [&](const httplib::Request&, httplib::Response& response) {
     reply(response, 200, metrics(engine));
   });
+  server.Get("/api/cache", [&](const httplib::Request&, httplib::Response& response) {
+    Reply blocks = Reply::array();
+    for (const auto& [slot, owner, kept] : engine.cache_map()) blocks.push_back({slot, owner, kept});
+    reply(response, 200, {{"total", engine.status().cache_total}, {"block_tokens", cache_block}, {"blocks", blocks}});
+  });
   server.Get("/api/steps", [&](const httplib::Request&, httplib::Response& response) {
     response.set_chunked_content_provider(
         "text/event-stream",

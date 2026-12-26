@@ -9,7 +9,11 @@ CachePool::CachePool(const ModelConfig& config, std::size_t capacity, std::size_
       numbers_in_layer_(2 * width_ * cache_block),
       layers_(static_cast<std::size_t>(config.num_layers)),
       capacity_(capacity),
-      most_kept_(most_kept) {}
+      most_kept_(most_kept) {
+  if (capacity == no_limit) return;
+  books_->marks = std::vector<std::atomic<std::uint64_t>>(capacity);
+  for (std::size_t slot = capacity; slot-- > 0;) books_->free_slots.push_back(slot);  // the last one is taken first
+}
 
 std::uint64_t CachePool::block_size(const ModelConfig& config) {
   const CachePool pool(config);
@@ -20,12 +24,20 @@ std::shared_ptr<CacheBlock> CachePool::take() {
   while (used() >= capacity_) {
     if (!forget_oldest(true)) return nullptr;
   }
-  auto block = std::make_unique<CacheBlock>(next_id_, std::vector<float>(numbers_in_layer_ * layers_));
+  auto block = std::make_unique<CacheBlock>(next_id_, 0, std::vector<float>(numbers_in_layer_ * layers_));
   ++next_id_;
-  ++*used_;
-  return {block.release(), [used = used_](CacheBlock* over) {
+  if (!books_->marks.empty()) {
+    block->slot = books_->free_slots.back();
+    books_->free_slots.pop_back();
+  }
+  ++books_->used;
+  return {block.release(), [books = books_](CacheBlock* over) {
+            if (!books->marks.empty()) {
+              books->marks[over->slot] = 0;
+              books->free_slots.push_back(over->slot);
+            }
             delete over;
-            --*used;
+            --books->used;
           }};
 }
 
@@ -78,10 +90,24 @@ std::size_t CachePool::available() const {
   return capacity_ - std::min(capacity_, used()) + static_cast<std::size_t>(only_kept);
 }
 
+void CachePool::mark(const std::shared_ptr<CacheBlock>& block, std::uint32_t owner, bool kept) {
+  if (!books_->marks.empty()) books_->marks[block->slot] = 2 * std::uint64_t{owner} + kept + 1;
+}
+
+std::vector<CacheSlot> CachePool::map() const {
+  std::vector<CacheSlot> result;
+  for (std::size_t slot = 0; slot < books_->marks.size(); ++slot) {
+    const std::uint64_t mark = books_->marks[slot];
+    if (mark > 0) result.push_back({slot, static_cast<std::uint32_t>((mark - 1) / 2), (mark - 1) % 2 == 1});
+  }
+  return result;
+}
+
 bool KeyValueCache::make_room(std::size_t tokens) {
   while (blocks_.size() * cache_block < length_ + tokens) {
     auto block = pool_->take();
     if (!block) return false;
+    pool_->mark(block, owner_, false);
     blocks_.push_back(std::move(block));
   }
   return true;
@@ -89,11 +115,16 @@ bool KeyValueCache::make_room(std::size_t tokens) {
 
 void KeyValueCache::reuse(std::span<const TokenId> text) {
   blocks_ = pool_->find(text.first(text.empty() ? 0 : text.size() - 1));
+  for (const auto& block : blocks_) pool_->mark(block, owner_, false);
   length_ = blocks_.size() * cache_block;
 }
 
 void KeyValueCache::clear(std::span<const TokenId> text) {
   pool_->keep(text.first(std::min(text.size(), length_)), blocks_);
+  // Two hold a block now: this and the pool. If there are more, somebody else is still using it.
+  for (const auto& block : blocks_) {
+    if (block.use_count() <= 2) pool_->mark(block, owner_, true);
+  }
   blocks_.clear();
   length_ = 0;
 }

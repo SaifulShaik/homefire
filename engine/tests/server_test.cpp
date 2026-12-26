@@ -1,3 +1,4 @@
+#include "model/forward.h"
 #include "server/server.h"
 
 #include "core/error.h"
@@ -240,6 +241,52 @@ TEST_F(TinyServer, AnswersLikeTheEngineItself) {
   }
 }
 
+TEST_F(TinyServer, SaysHowLikelyEachTokenWas) {
+  json request = question();
+  request["logprobs"] = true;
+  const json answer = json::parse(running_.client().Post(chat, request.dump(), json_type)->body);
+  const json tokens = answer["choices"][0]["logprobs"]["content"];
+  EXPECT_EQ(tokens.size(), answer["usage"]["completion_tokens"]);
+
+  // The same worked out by hand: the whole text at once, with the shares of the scores after each token.
+  const LoadedModel loaded(tiny);
+  std::vector<TokenId> text = chat_prompt(loaded.tokenizer, std::vector<ChatMessage>{{"user", request["messages"][0]["content"].get<std::string>()}});
+  KeyValueCache cache(loaded.model.config);
+  auto rows = forward(loaded.model, text, cache);
+  for (const json& token : tokens) {
+    std::vector<float> chances = score(loaded.model, rows.row(rows.rows - 1));
+    const auto likeliest = std::ranges::max_element(chances) - chances.begin();
+    cpu::softmax(chances);
+    ASSERT_NEAR(token["logprob"].get<double>(), std::log(chances[static_cast<std::size_t>(likeliest)]), 1e-5);
+    const std::vector<TokenId> next = {static_cast<TokenId>(likeliest)};
+    std::string bytes;
+    for (const int byte : token["bytes"]) bytes += static_cast<char>(byte);
+    ASSERT_EQ(bytes, loaded.tokenizer.decode(next));
+    rows = forward(loaded.model, next, cache);
+  }
+
+  request["stream"] = true;
+  json streamed = json::array();
+  for (const json& event : events_of(running_.client().Post(chat, request.dump(), json_type)->body)) {
+    if (!event.is_object() || !event["choices"][0].contains("logprobs")) continue;
+    for (const json& token : event["choices"][0]["logprobs"]["content"]) streamed.push_back(token);
+  }
+  EXPECT_EQ(streamed, tokens);
+}
+
+TEST_F(TinyServer, ShowsWhoOwnsTheCache) {
+  auto client = running_.client();
+  json map = json::parse(client.Get("/api/cache")->body);
+  EXPECT_EQ(map["blocks"], json::array());
+  const json answer = json::parse(client.Post(chat, question().dump(), json_type)->body);
+  map = json::parse(client.Get("/api/cache")->body);
+  // The last token never goes through the model, and only full blocks are kept.
+  const std::size_t tokens = answer["usage"]["total_tokens"].get<std::size_t>() - 1;
+  ASSERT_EQ(map["blocks"].size(), tokens / cache_block);
+  for (std::size_t i = 0; i < map["blocks"].size(); ++i) EXPECT_EQ(map["blocks"][i], json({i, 1, true}));
+  EXPECT_EQ(map["total"], running_.engine.status().cache_total);
+}
+
 // Sends these bytes and returns everything that comes back until the server closes the connection.
 std::string send_raw(int port, const std::string& bytes) {
   const int connection = socket(AF_INET, SOCK_STREAM, 0);
@@ -383,7 +430,7 @@ TEST_F(TinyServer, UsesTheSettingsOfTheRequest) {
   EXPECT_EQ(answer_to({{"stop", stop}}), usual.substr(0, usual.find(stop)));
   EXPECT_EQ(answer_to({{"stop", {"never comes", stop}}}), usual.substr(0, usual.find(stop)));
   EXPECT_EQ(answer_to({{"max_tokens", nullptr}, {"max_completion_tokens", 20}}), usual);
-  EXPECT_EQ(answer_to({{"model", "tiny-grouped-tied"}, {"n", 1}, {"logprobs", false}, {"top_k", 5}, {"top_p", 1}}), usual);
+  EXPECT_EQ(answer_to({{"model", "tiny-grouped-tied"}, {"n", 1}, {"logprobs", false}, {"top_logprobs", 0}, {"top_k", 5}, {"top_p", 1}}), usual);
   const json hot = {{"temperature", 1}, {"seed", 7}};
   EXPECT_EQ(answer_to(hot), answer_to(hot));
   EXPECT_NE(answer_to(hot), answer_to({{"temperature", 1}, {"seed", 8}}));

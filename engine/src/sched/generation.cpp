@@ -3,6 +3,7 @@
 #include "model/forward.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <utility>
 
@@ -14,14 +15,14 @@ std::size_t longest_text(const ModelConfig& config, const CachePool* pool) {
 }
 
 Generation::Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, GenerationOptions options,
-                       std::shared_ptr<CachePool> pool)
+                       std::shared_ptr<CachePool> pool, std::uint32_t number)
     : loaded_(loaded),
       text_so_far_(std::move(prompt)),
       prompt_tokens_(text_so_far_.size()),
       options_(std::move(options)),
       sampler_(options_.sampling),
       text_(loaded.tokenizer, options_.stop_strings),
-      cache_(pool ? pool : std::make_shared<CachePool>(loaded.model.config)) {
+      cache_(pool ? pool : std::make_shared<CachePool>(loaded.model.config), number) {
   if (prompt_tokens_ == 0) throw Error("There is nothing to answer.");
   if (options_.max_tokens == 0) throw Error("The answer needs room for at least one token.");
   const std::size_t longest = longest_text(loaded.model.config, pool.get());
@@ -47,6 +48,7 @@ std::string Generation::step() {
 
 std::string Generation::write(std::span<const float> scores) {
   const TokenId token = sampler_.pick(scores);
+  written_.reset();
   if (std::ranges::find(options_.stop_tokens, token) != options_.stop_tokens.end()) {
     finish_reason_ = FinishReason::stop;
     return text_.finish();
@@ -54,6 +56,13 @@ std::string Generation::write(std::span<const float> scores) {
   last_token_ = Clock::now();
   if (tokens().empty()) first_token_ = last_token_;
   text_so_far_.push_back(token);
+  if (options_.with_chances) {
+    std::vector<float> chances(scores.begin(), scores.end());
+    cpu::softmax(chances);
+    // The logarithm of 0 would be infinite, and JSON has no way to write that.
+    const double chance = std::max(chances[static_cast<std::size_t>(token)], 1e-30f);
+    written_ = {loaded_.tokenizer.decode(std::span(&token, 1)), std::log(chance)};
+  }
   std::string text = text_.add(token);
   if (text_.stopped()) {
     finish_reason_ = FinishReason::stop;

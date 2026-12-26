@@ -39,7 +39,7 @@ std::vector<std::string> read_stop_strings(const json& value) {
 // Parts of the OpenAI format that Homefire doesn't have. Asking for exactly what it does anyway is fine.
 void check_other_field(const std::string& name, const json& value) {
   static const std::map<std::string, json> only_choice = {
-      {"n", 1}, {"presence_penalty", 0}, {"frequency_penalty", 0}, {"logprobs", false}};
+      {"n", 1}, {"presence_penalty", 0}, {"frequency_penalty", 0}, {"top_logprobs", 0}};
   const auto known = only_choice.find(name);
   if (known == only_choice.end()) refuse(std::format("There is no field \"{}\".", name.substr(0, 100)));
   if (value != known->second) refuse(std::format("\"{}\" can only be {}.", name, known->second.dump()));
@@ -79,6 +79,8 @@ ChatRequest read_chat_request(const json& request) {
       sampling.seed = read_whole_number(name, value);
     } else if (name == "max_tokens" || name == "max_completion_tokens") {
       result.options.max_tokens = read_whole_number(name, value);
+    } else if (name == "logprobs") {
+      result.options.with_chances = read_yes_or_no(name, value);
     } else if (name == "stop") {
       result.options.stop_strings = read_stop_strings(value);
     } else {

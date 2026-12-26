@@ -22,7 +22,15 @@ constexpr std::size_t cache_block = 16;
 // The keys and values of a few neighbouring tokens, for all layers.
 struct CacheBlock {
   std::uint64_t id;  // no two blocks ever have the same
+  std::size_t slot;  // its place on the map of the cache
   std::vector<float> numbers;
+};
+
+// A place on the map of the cache, for the dashboard.
+struct CacheSlot {
+  std::size_t slot;
+  std::uint32_t owner;  // the number of the answer that used it last
+  bool kept;            // the answer is over, and the block only stays for later
 };
 
 // All of the cache's memory. Conversations take blocks out of it as they grow. Blocks that nobody uses any more can
@@ -49,8 +57,12 @@ class CachePool {
   void keep(std::span<const TokenId> tokens, std::span<const std::shared_ptr<CacheBlock>> blocks);
 
   std::size_t capacity() const { return capacity_; }
-  std::size_t used() const { return *used_; }  // by conversations, and kept for later
+  std::size_t used() const { return books_->used; }  // by conversations, and kept for later
   std::size_t kept() const { return kept_count_; }
+  // All blocks that exist right now. Only for pools with a limit.
+  std::vector<CacheSlot> map() const;
+  void mark(const std::shared_ptr<CacheBlock>& block, std::uint32_t owner, bool kept);
+
   // How many could be taken right now.
   std::size_t available() const;
 
@@ -78,7 +90,12 @@ class CachePool {
   std::map<Name, Kept> kept_;
   std::atomic<std::size_t> kept_count_ = 0;
   // Shared with the blocks, because the last one may be let go after the pool is gone.
-  std::shared_ptr<std::atomic<std::size_t>> used_ = std::make_shared<std::atomic<std::size_t>>(0);
+  struct Books {
+    std::atomic<std::size_t> used = 0;
+    std::vector<std::size_t> free_slots;
+    std::vector<std::atomic<std::uint64_t>> marks;  // for each slot: 0 if it is free, or 2 * owner + kept + 1
+  };
+  std::shared_ptr<Books> books_ = std::make_shared<Books>();
 };
 
 // Remembers the keys and values of every token of one text. Without it, each new token would mean running the
@@ -87,7 +104,8 @@ class KeyValueCache {
  public:
   // With a pool of its own that has no limit.
   explicit KeyValueCache(const ModelConfig& config) : KeyValueCache(std::make_shared<CachePool>(config)) {}
-  explicit KeyValueCache(std::shared_ptr<CachePool> pool) : pool_(std::move(pool)) {}
+  // `owner` is the number that the map of the cache shows for its blocks.
+  explicit KeyValueCache(std::shared_ptr<CachePool> pool, std::uint32_t owner = 0) : pool_(std::move(pool)), owner_(owner) {}
 
   // How many tokens it holds.
   std::size_t length() const { return length_; }
@@ -110,6 +128,7 @@ class KeyValueCache {
 
  private:
   std::shared_ptr<CachePool> pool_;
+  std::uint32_t owner_;
   std::vector<std::shared_ptr<CacheBlock>> blocks_;
   std::size_t length_ = 0;
 };

@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,6 +26,13 @@ struct GenerationOptions {
   std::size_t max_tokens = 512;           // the answer is cut off after this many
   std::vector<TokenId> stop_tokens;       // the answer ends right before any of these
   std::vector<std::string> stop_strings;  // and before any of these
+  bool with_chances = false;              // whether to work out how likely each token was
+};
+
+// A token of an answer, and how likely the model thought it was, before any sampling options.
+struct WrittenToken {
+  std::string bytes;  // can be a part of a character
+  double log_chance;  // the natural logarithm of its chance
 };
 
 enum class FinishReason {
@@ -57,7 +66,7 @@ class Generation {
   // The model has to outlive this. Without a pool, the answer gets one of its own. Throws TooLongError if the prompt is too long for the model, and Error
   // if an option makes no sense.
   Generation(const LoadedModel& loaded, std::vector<TokenId> prompt, GenerationOptions options,
-             std::shared_ptr<CachePool> pool = nullptr);
+             std::shared_ptr<CachePool> pool = nullptr, std::uint32_t number = 0);
   ~Generation() { pause(); }
   Generation(const Generation&) = delete;
   Generation& operator=(const Generation&) = delete;
@@ -81,6 +90,9 @@ class Generation {
   void pause() { cache_.clear(text_so_far_); }
   void resume() { cache_.reuse(text_so_far_); }
 
+  // The latest token, if the options ask for chances.
+  const std::optional<WrittenToken>& written() const { return written_; }
+
   FinishReason finish_reason() const { return finish_reason_; }
   std::span<const TokenId> tokens() const { return std::span(text_so_far_).subspan(prompt_tokens_); }
   // How many tokens the cache has to hold before the next one can be picked.
@@ -98,6 +110,7 @@ class Generation {
   Sampler sampler_;
   TextStream text_;
   KeyValueCache cache_;
+  std::optional<WrittenToken> written_;
   FinishReason finish_reason_ = FinishReason::none;
   Clock::time_point started_ = Clock::now();
   Clock::time_point first_token_;
