@@ -3,7 +3,7 @@
     python3 scripts/measure.py models/SmolLM2-135M-Instruct models/SmolLM2-1.7B-Instruct
 
 The first model is measured with all settings, the others only with the usual ones. Takes about two
-minutes for a small model, and about three more for the 1.7B model. Close other programs first, because they slow it down too.
+minutes for a small model, and about five more for the 1.7B model. Close other programs first, because they slow it down too.
 """
 
 import argparse
@@ -14,6 +14,9 @@ import platform
 import re
 import statistics
 import subprocess
+import threading
+import time
+import urllib.request
 from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -63,6 +66,74 @@ def compare(model):
     return json.loads(output_of(ENGINE, "compare", "--model", model, "--text", PROJECT / "docs" / "architecture.md", "--json"))
 
 
+class Server:
+    """The engine as other programs use it, with one model loaded."""
+
+    def __init__(self, model):
+        self.program = subprocess.Popen([ENGINE, "serve", "--port", "0", "--model", model], stdout=subprocess.PIPE, text=True)
+        self.address = re.search(r"http://[\d.:]+", self.program.stdout.readline())[0].rstrip(".")
+        while json.load(urllib.request.urlopen(self.address + "/health"))["status"] == "loading":
+            time.sleep(0.1)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.program.terminate()
+        self.program.wait()
+
+    def ask(self, messages, max_tokens):
+        body = {"messages": messages, "temperature": 0, "max_tokens": max_tokens}
+        request = urllib.request.Request(self.address + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+        return json.load(urllib.request.urlopen(request))
+
+
+QUESTIONS = ["Tell me about the history of bread.", "How does a volcano work?", "Write a story about a lighthouse.",
+             "Explain how a bicycle stays upright.", "What should I see in Iceland?", "Describe how rain forms.",
+             "Why do cats purr?", "How is glass made?"]
+
+
+def measure_together(server):
+    """How many tokens per second come out if the same questions are asked one after the other, and all at once."""
+    results, answers = {}, {}
+    # Afterwards the cache knows the questions, so both ways only have to write.
+    for question in QUESTIONS:
+        server.ask([{"role": "user", "content": question}], 1)
+    for way in ("one after the other", "all at once"):
+        def ask(i):
+            answers[way, i] = server.ask([{"role": "user", "content": QUESTIONS[i]}], 100)
+
+        threads = [threading.Thread(target=ask, args=(i,)) for i in range(len(QUESTIONS))]
+        start = time.perf_counter()
+        for thread in threads:
+            thread.start()
+            if way == "one after the other":
+                thread.join()
+        for thread in threads:
+            thread.join()
+        written = sum(answers[way, i]["usage"]["completion_tokens"] for i in range(len(QUESTIONS)))
+        results[way] = written / (time.perf_counter() - start)
+    texts = [[answers[way, i]["choices"][0]["message"]["content"] for i in range(len(QUESTIONS))] for way in results]
+    return results, sum(a == b for a, b in zip(*texts))
+
+
+def measure_follow_up(server):
+    """How long the first word of a second question takes, if the chat so far is still in the cache and if it isn't."""
+    text = (PROJECT / "docs" / "architecture.md").read_text()[:4000]
+    times = {True: [], False: []}
+    for i in range(3):
+        for known in (True, False):
+            chat = [{"role": "user", "content": f"Text {i} {known}: {text}"}]
+            if known:
+                chat.append({"role": "assistant", "content": server.ask(chat, 20)["choices"][0]["message"]["content"]})
+            else:
+                chat.append({"role": "assistant", "content": "I have read it."})
+            answer = server.ask([*chat, {"role": "user", "content": "What is it about?"}], 5)
+            times[known].append(answer["timings"]["first_token_seconds"])
+            tokens = answer["usage"]["prompt_tokens"]
+    return statistics.median(times[True]), statistics.median(times[False]), tokens
+
+
 def table(header, rows):
     lines = [header, ["---"] + ["---:"] * (len(header) - 1), *rows]
     return "\n".join("| " + " | ".join(line) + " |" for line in lines)
@@ -90,6 +161,18 @@ def main():
         found[job].append(measure(*job, arguments.rounds))
     print("Comparing the answers", flush=True)
     losses = {model: compare(model) for model in arguments.models}
+
+    print("Asking several questions at once, and follow-up questions", flush=True)
+    chats = {}
+    for model in arguments.models:
+        with Server(model) as server:
+            chats[model] = *measure_together(server), measure_follow_up(server)
+
+    def chat_row(model):
+        together, same, (known, unknown, tokens) = chats[model]
+        alone, at_once = together.values()
+        return [model.name, f"{alone:.0f}", f"{at_once:.0f} ({at_once / alone:.1f}x)", f"{same} of {len(QUESTIONS)}",
+                f"{unknown:.2f} s", f"{known:.2f} s"]
 
     def speed(job, what):
         return statistics.median(value for run in found[job] for value in run[what])
@@ -163,6 +246,14 @@ Single rounds of the same row were up to {100 * widest:.0f}% apart, because othe
 "Plain" is code without any special instructions, for processors that have none of those the engine knows. The compiler still finds some use for vector instructions in it by itself.
 
 With every number of threads, the answers are the same down to the last bit. Between the instructions there are tiny rounding differences. With 32 bits, a test compares each of them with the original model in Python, with the same limit for all.
+
+## Several questions and follow-up questions
+
+Measured through the web server with the usual settings, in tokens per second for all answers together. Up to 100 tokens per answer.
+
+{table(["Model", "8 questions, one after the other", "All at once", "Same answer both ways", "First word of a follow-up, chat not in the cache", "Chat still in the cache"], [chat_row(model) for model in arguments.models])}
+
+One trip through the model can write a token for every answer, so the weights come from the memory once for all of them. Each answer by itself is slower then, but all together are done sooner. The follow-up question comes after a chat of about {chats[main_model][2][2]} tokens. What the cache still knows of it isn't read again.
 
 ## Where the time goes
 
