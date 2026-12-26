@@ -150,13 +150,22 @@ TEST_P(ForwardPassOfModel, RefusesTokensTheModelDoesNotHave) {
   }
 }
 
+// Does a check with every version of the innermost loops, and with 32, 8 and 4 bits.
+template <typename Check>
+void with_all_versions_of(const std::filesystem::path& folder, Check check) {
+  for (const auto precision : {cpu::Precision::float32, cpu::Precision::eight_bit, cpu::Precision::four_bit}) {
+    SCOPED_TRACE(static_cast<int>(precision));
+    const Model model(ModelFiles(folder), precision);
+    with_all_instructions([&] { check(model); });
+  }
+}
+
 class ForwardPassInParts : public ModelTest {};
 
 // Not just close, but the same down to the last bit: it doesn't matter whether a text goes through the
 // model at once, in parts, or token by token.
 TEST_P(ForwardPassInParts, GivesExactlyTheSameResult) {
-  const Model model{ModelFiles(folder())};
-  with_all_instructions([&] {
+  with_all_versions_of(folder(), [&](const Model& model) {
     const auto ids = read_arrays(answers() / "long.safetensors").at("token_ids").ints;
     const std::vector<TokenId> text(ids.begin(), ids.end());
     KeyValueCache whole(model.config);
@@ -180,8 +189,7 @@ class ForwardPassWithThreads : public ModelTest {
 
 // Also down to the last bit: how many processor cores share the work must never change an answer.
 TEST_P(ForwardPassWithThreads, GivesExactlyTheSameResult) {
-  const Model model{ModelFiles(folder())};
-  with_all_instructions([&] {
+  with_all_versions_of(folder(), [&](const Model& model) {
     const auto ids = read_arrays(answers() / "long.safetensors").at("token_ids").ints;
     const std::vector<TokenId> text(ids.begin(), ids.end());
     std::vector<float> expected, expected_scores;

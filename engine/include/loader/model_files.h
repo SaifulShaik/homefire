@@ -2,6 +2,7 @@
 
 #include "core/config.h"
 #include "core/tensor.h"
+#include "cpu/weights.h"
 #include "loader/safetensors.h"
 
 #include <cstdint>
@@ -35,8 +36,8 @@ struct ModelFiles {
         file(folder / "model.safetensors"),
         weights(find_weights(config, file.tensors())) {}
 
-  // What the weights take up as the 32-bit numbers that the engine works with, in bytes.
-  std::uint64_t memory() const;
+  // How many bytes the weights take up once they are loaded.
+  std::uint64_t memory(cpu::Precision precision) const;
 
   ModelConfig config;
   SafetensorsFile file;

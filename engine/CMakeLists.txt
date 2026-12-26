@@ -67,6 +67,7 @@ add_library(homefire_engine STATIC
   src/cpu/instructions.cpp
   src/cpu/math.cpp
   src/cpu/neon.cpp
+  src/cpu/weights.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
   src/loader/downloader.cpp
@@ -111,6 +112,7 @@ set_source_files_properties(src/core/version.cpp PROPERTIES
 
 add_executable(homefire
   src/cli/chat_command.cpp
+  src/cli/compare_command.cpp
   src/cli/computing_options.cpp
   src/cli/download_command.cpp
   src/cli/main.cpp

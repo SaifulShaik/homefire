@@ -168,7 +168,7 @@ Lists every model that Homefire can use, also those that aren't on this computer
       "loaded": false,
       "download_bytes": 271169733,
       "downloaded_bytes": 105000000,
-      "memory_bytes": 538121104,
+      "memory_bytes": 151331328,
       "fits": true
     }
   ],
@@ -182,7 +182,7 @@ Lists every model that Homefire can use, also those that aren't on this computer
 | `loaded` | It is the one in use |
 | `download_bytes` | The size of all its files |
 | `downloaded_bytes` | How much of that is on this computer. A download that was stopped keeps what it has |
-| `memory_bytes` | How much memory its weights take up. A conversation needs a little more |
+| `memory_bytes` | How much memory its weights take up, with the number of bits that `--bits` sets. A conversation needs a little more |
 | `fits` | Whether that is at most three quarters of this computer's memory. The rest is for everything else. A larger model isn't loaded |
 | `message` | Why its last download failed. Left out if it didn't |
 

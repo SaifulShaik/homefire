@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,20 @@ struct Rows {
   std::size_t stride = 0;
 };
 
+// How many numbers share one scale in weights with 8 or 4 bits.
+inline constexpr std::size_t block_length = 32;
+
+// Rows of small whole numbers, one right after the other. cpu/weights.h explains them. Numbers with 4 bits
+// are stored in pairs: the first half of a block in the lower bits, the second half in the upper ones.
+struct PackedRows {
+  const std::int8_t* values = nullptr;
+  const float* scales = nullptr;  // one for each block
+  std::size_t count = 0;
+};
+
+// One of the two whole numbers from -8 to 7 that share a byte.
+constexpr int four_bits(std::int8_t pair, bool upper) { return (((upper ? pair >> 4 : pair) & 15) ^ 8) - 8; }
+
 // The innermost loops, where nearly all of the time goes. There is a version of them for each kind of vector
 // instructions, which work on several numbers at once, and a plain one that runs on every processor.
 //
@@ -25,6 +40,12 @@ struct Instructions {
   // The dot product of every row of weights with every row of inputs. The one of weights w and input i goes
   // to results[i * results_stride + w].
   void (*dots)(Rows weights, Rows inputs, std::size_t length, float* results, std::size_t results_stride);
+
+  // The same for weights with 8 or 4 bits. The inputs always have 8. A row is some whole blocks long.
+  void (*eight_bit_dots)(PackedRows weights, PackedRows inputs, std::size_t blocks, float* results,
+                         std::size_t results_stride);
+  void (*four_bit_dots)(PackedRows weights, PackedRows inputs, std::size_t blocks, float* results,
+                        std::size_t results_stride);
 
   // Adds a mix of all rows of values to each row of results. A row of shares says how much of each value goes
   // into the result in the same place.

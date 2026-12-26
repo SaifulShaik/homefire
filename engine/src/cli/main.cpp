@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
   app.require_subcommand(1);
 
   std::function<int()> run;
+  homefire::add_compare_command(app, run);
   homefire::add_download_command(app, run);
   homefire::add_chat_command(app, run);
   homefire::add_serve_command(app, run);

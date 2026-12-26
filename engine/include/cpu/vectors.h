@@ -86,6 +86,62 @@ void dots(Rows weights, Rows inputs, std::size_t length, float* results, std::si
   if (w < weights.count) strip<V, 1>(weights, w, inputs, length, results, results_stride);
 }
 
+// The same for weights with 8 or 4 bits. The products of whole numbers are added up exactly, and only the sums
+// of each block become ordinary numbers.
+template <class V, bool four_bit, std::size_t weight_rows, std::size_t input_rows>
+void packed_tile(PackedRows weights, PackedRows inputs, std::size_t blocks, float* results, std::size_t results_stride) {
+  constexpr std::size_t bytes = four_bit ? block_length / 2 : block_length;
+  typename V::Numbers sums[weight_rows][input_rows];
+  for (auto& row : sums) {
+    for (auto& sum : row) sum = V::zero();
+  }
+  for (std::size_t block = 0; block < blocks; ++block) {
+    typename V::Block input[input_rows];
+    for (std::size_t i = 0; i < input_rows; ++i) {
+      input[i] = V::load_eight_bit(inputs.values + (i * blocks + block) * block_length);
+    }
+    for (std::size_t w = 0; w < weight_rows; ++w) {
+      const std::int8_t* const from = weights.values + (w * blocks + block) * bytes;
+      const typename V::Block weight = four_bit ? V::load_four_bit(from) : V::load_eight_bit(from);
+      const float scale = weights.scales[w * blocks + block];
+      for (std::size_t i = 0; i < input_rows; ++i) {
+        sums[w][i] = V::multiply_add(V::dot(weight, input[i]), V::all(scale * inputs.scales[i * blocks + block]), sums[w][i]);
+      }
+    }
+  }
+  for (std::size_t w = 0; w < weight_rows; ++w) {
+    for (std::size_t i = 0; i < input_rows; ++i) results[i * results_stride + w] = V::sum(sums[w][i]);
+  }
+}
+
+template <class V, bool four_bit, std::size_t weight_rows>
+void packed_strip(PackedRows weights, std::size_t w, PackedRows inputs, std::size_t blocks, float* results,
+                  std::size_t results_stride) {
+  weights.values += w * blocks * (four_bit ? block_length / 2 : block_length);
+  weights.scales += w * blocks;
+  results += w;
+  std::size_t i = 0;
+  const auto rest = [&] {
+    return PackedRows{inputs.values + i * blocks * block_length, inputs.scales + i * blocks, inputs.count - i};
+  };
+  for (; i + 2 <= inputs.count; i += 2) {
+    packed_tile<V, four_bit, weight_rows, 2>(weights, rest(), blocks, results + i * results_stride, results_stride);
+  }
+  if (i < inputs.count) {
+    packed_tile<V, four_bit, weight_rows, 1>(weights, rest(), blocks, results + i * results_stride, results_stride);
+  }
+}
+
+template <class V, bool four_bit>
+void packed_dots(PackedRows weights, PackedRows inputs, std::size_t blocks, float* results, std::size_t results_stride) {
+  std::size_t w = 0;
+  if (inputs.count > 1) {
+    for (; w + 4 <= weights.count; w += 4) packed_strip<V, four_bit, 4>(weights, w, inputs, blocks, results, results_stride);
+  }
+  for (; w + 2 <= weights.count; w += 2) packed_strip<V, four_bit, 2>(weights, w, inputs, blocks, results, results_stride);
+  if (w < weights.count) packed_strip<V, four_bit, 1>(weights, w, inputs, blocks, results, results_stride);
+}
+
 // Mixes rows of values into a part of a result that is a few vectors wide. The sums stay in registers all along.
 template <class V, std::size_t width>
 void mix_part(const float* shares, Rows values, float* result) {

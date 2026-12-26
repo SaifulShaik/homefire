@@ -41,9 +41,17 @@ ModelWeights find_weights(const ModelConfig& config, const std::map<std::string,
   return weights;
 }
 
-std::uint64_t ModelFiles::memory() const {
+std::uint64_t ModelFiles::memory(cpu::Precision precision) const {
   std::uint64_t size = 0;
-  for (const auto& [name, tensor] : file.tensors()) size += sizeof(float) * static_cast<std::uint64_t>(tensor.count());
+  for (const auto& [name, tensor] : file.tensors()) {
+    if (tensor.shape.size() != 2) {
+      size += sizeof(float) * static_cast<std::uint64_t>(tensor.count());
+      continue;
+    }
+    const bool in_layer = name.starts_with("model.layers.");
+    size += cpu::weights_size(static_cast<std::uint64_t>(tensor.shape[0]), static_cast<std::uint64_t>(tensor.shape[1]),
+                              in_layer ? precision : cpu::embeddings_precision(precision));
+  }
   return size;
 }
 

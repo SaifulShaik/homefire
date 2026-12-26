@@ -24,10 +24,19 @@ add_test(NAME measures_speed COMMAND homefire measure --model ${CMAKE_CURRENT_SO
 set_tests_properties(measures_speed PROPERTIES PASS_REGULAR_EXPRESSION "Reading +[0-9.]+ tokens per second.*Writing +[0-9.]+ tokens.*Multiplying with the weights +[0-9.]+%")
 add_test(NAME measures_speed_with_plain_instructions COMMAND homefire measure
   --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --read 40 --write 4 --rounds 2 --threads 2 --instructions plain)
-set_tests_properties(measures_speed_with_plain_instructions PROPERTIES PASS_REGULAR_EXPRESSION "With 2 threads and plain instructions")
+set_tests_properties(measures_speed_with_plain_instructions PROPERTIES PASS_REGULAR_EXPRESSION "With 2 threads, plain instructions")
 add_test(NAME refuses_unknown_instructions COMMAND homefire measure
   --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --instructions mmx)
 set_tests_properties(refuses_unknown_instructions PROPERTIES PASS_REGULAR_EXPRESSION "instructions: mmx not in {.*plain}")
+add_test(NAME measures_speed_with_four_bits COMMAND homefire measure
+  --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --read 40 --write 4 --rounds 2 --bits 4)
+set_tests_properties(measures_speed_with_four_bits PROPERTIES PASS_REGULAR_EXPRESSION "instructions, 4 bits")
+add_test(NAME refuses_other_bits COMMAND homefire measure --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --bits 5)
+set_tests_properties(refuses_other_bits PROPERTIES PASS_REGULAR_EXPRESSION "bits: 5 not in {.*8.*}")
+add_test(NAME compares_fewer_bits COMMAND homefire compare --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied
+  --text ${PROJECT_SOURCE_DIR}/../LICENSE --tokens 300)
+set_tests_properties(compares_fewer_bits PROPERTIES
+  PASS_REGULAR_EXPRESSION "32 bits: .*100.0% of.* 8 bits: .* 4 bits: ")
 add_test(NAME refuses_no_threads_at_all COMMAND homefire measure --model ${CMAKE_CURRENT_SOURCE_DIR}/data/tiny-grouped-tied --threads 0)
 set_tests_properties(refuses_no_threads_at_all PROPERTIES WILL_FAIL TRUE)
 
@@ -52,6 +61,7 @@ add_executable(homefire_tests
   tensor_test.cpp
   text_stream_test.cpp
   tokenizer_test.cpp
+  weights_test.cpp
   workers_test.cpp
   support/reference.cpp)
 target_include_directories(homefire_tests PRIVATE .)

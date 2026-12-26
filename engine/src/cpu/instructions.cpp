@@ -36,6 +36,31 @@ void plain_dots(Rows weights, Rows inputs, std::size_t length, float* results, s
   }
 }
 
+template <bool four_bit>
+void plain_packed_dots(PackedRows weights, PackedRows inputs, std::size_t blocks, float* results,
+                       std::size_t results_stride) {
+  constexpr std::size_t bytes = four_bit ? block_length / 2 : block_length;
+  std::vector<std::int8_t> row(blocks * block_length);
+  for (std::size_t w = 0; w < weights.count; ++w) {
+    const std::int8_t* const packed = weights.values + w * blocks * bytes;
+    for (std::size_t i = 0; i < row.size(); ++i) {
+      const std::size_t place = i % block_length;
+      row[i] = four_bit ? static_cast<std::int8_t>(four_bits(packed[i / block_length * bytes + place % bytes], place >= bytes))
+                        : packed[i];
+    }
+    for (std::size_t i = 0; i < inputs.count; ++i) {
+      const std::int8_t* const input = inputs.values + i * blocks * block_length;
+      float sum = 0;
+      for (std::size_t block = 0; block < blocks; ++block) {
+        int whole = 0;
+        for (std::size_t k = block * block_length; k < (block + 1) * block_length; ++k) whole += row[k] * input[k];
+        sum += static_cast<float>(whole) * (weights.scales[w * blocks + block] * inputs.scales[i * blocks + block]);
+      }
+      results[i * results_stride + w] = sum;
+    }
+  }
+}
+
 void plain_mix(Rows shares, Rows values, std::size_t length, float* results, std::size_t results_stride) {
   for (std::size_t r = 0; r < shares.count; ++r) {
     float* const result = results + r * results_stride;
@@ -62,7 +87,7 @@ void plain_multiply_by_silu(float* numbers, const float* gates, std::size_t coun
   for (std::size_t i = 0; i < count; ++i) numbers[i] *= gates[i] / (1.0f + std::exp(-gates[i]));
 }
 
-constexpr Instructions plain = {"plain", plain_dots, plain_mix, plain_softmax, plain_multiply_by_silu};
+constexpr Instructions plain = {"plain", plain_dots, plain_packed_dots<false>, plain_packed_dots<true>, plain_mix, plain_softmax, plain_multiply_by_silu};
 
 const Instructions*& chosen() {
   static const Instructions* choice = available_instructions().front();

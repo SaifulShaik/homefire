@@ -79,12 +79,12 @@ TEST_F(ModelsApi, ListsWhatHomefireCanUse) {
     EXPECT_EQ(model["status"], "not_installed");
     EXPECT_EQ(model["loaded"], false);
     EXPECT_EQ(model["downloaded_bytes"], 0);
-    EXPECT_GT(model["memory_bytes"], model["download_bytes"]);
+    EXPECT_GT(model["memory_bytes"], 0);
     EXPECT_EQ(model["fits"], fits_in_memory(model["memory_bytes"]));
     EXPECT_FALSE(model.contains("message"));
   }
   constexpr double numbers_in_the_small_model = 134'515'008;
-  EXPECT_NEAR(model_named(running, small)["memory_bytes"], 4 * numbers_in_the_small_model, 1e5);
+  EXPECT_NEAR(model_named(running, small)["memory_bytes"], 1.125 * numbers_in_the_small_model, 1e5) << "8 bits, and 32 for the scale of each block";
 }
 
 TEST_F(ModelsApi, FollowsADownloadAndStopsIt) {
@@ -179,7 +179,7 @@ TEST_P(RealModel, IsDownloadedLoadedUsedAndDeleted) {
   EXPECT_TRUE(within(30s, [&] { return health()["status"] == "ready"; })) << health();
   EXPECT_EQ(model_named(running, small)["loaded"], true);
   // What the list says about the memory comes from the size of the file. This is what it really is.
-  EXPECT_NEAR(model["memory_bytes"].get<double>(), static_cast<double>(ModelFiles(GetParam().folder).memory()), 1e5);
+  EXPECT_NEAR(model["memory_bytes"].get<double>(), static_cast<double>(ModelFiles(GetParam().folder).memory(cpu::usual_precision())), 1e5);
 
   const json question = {{"messages", {{{"role", "user"}, {"content", "What is the capital of France?"}}}}, {"temperature", 0}};
   const auto answer = client.Post("/v1/chat/completions", question.dump(), json_type);

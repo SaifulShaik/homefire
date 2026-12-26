@@ -42,11 +42,29 @@ struct Avx2 {
   static Numbers power_of_two(Numbers a) {
     return _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_add_epi32(_mm256_cvtps_epi32(a), _mm256_set1_epi32(127)), 23));
   }
+
+  // The 32 whole numbers of a block.
+  using Block = __m256i;
+  static Block load_eight_bit(const std::int8_t* from) { return _mm256_loadu_si256(reinterpret_cast<const Block*>(from)); }
+  static Block load_four_bit(const std::int8_t* from) {
+    const __m128i pairs = _mm_loadu_si128(reinterpret_cast<const __m128i*>(from));
+    const Block numbers = _mm256_and_si256(_mm256_set_m128i(_mm_srli_epi16(pairs, 4), pairs), _mm256_set1_epi8(15));
+    // Turns 8 to 15 into -8 to -1.
+    const Block eight = _mm256_set1_epi8(8);
+    return _mm256_sub_epi8(_mm256_xor_si256(numbers, eight), eight);
+  }
+  // The dot product of two blocks, in eight parts. This instruction wants one side without signs, so they move to
+  // the other side. Two products always fit into its 16 bits, because the numbers of an input are never -128.
+  static Numbers dot(Block a, Block b) {
+    const Block products = _mm256_maddubs_epi16(_mm256_sign_epi8(a, a), _mm256_sign_epi8(b, a));
+    return _mm256_cvtepi32_ps(_mm256_madd_epi16(products, _mm256_set1_epi16(1)));
+  }
 };
 
 }  // namespace
 
-constexpr Instructions avx2 = {"avx2", vectors::dots<Avx2>, vectors::mix<Avx2>, vectors::softmax<Avx2>,
+constexpr Instructions avx2 = {"avx2", vectors::dots<Avx2>, vectors::packed_dots<Avx2, false>,
+                              vectors::packed_dots<Avx2, true>, vectors::mix<Avx2>, vectors::softmax<Avx2>,
                               vectors::multiply_by_silu<Avx2>};
 
 }  // namespace homefire::cpu

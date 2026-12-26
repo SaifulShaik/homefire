@@ -100,12 +100,12 @@ Matrix feed_forward(const Layer& layer, const Matrix& input, const StepObserver&
 }  // namespace
 
 Matrix embed(const Model& model, std::span<const TokenId> tokens) {
-  Matrix hidden(tokens.size(), model.embeddings.columns);
+  Matrix hidden(tokens.size(), model.embeddings.columns());
   for (std::size_t i = 0; i < tokens.size(); ++i) {
     if (tokens[i] < 0 || tokens[i] >= model.config.vocab_size) {
       throw Error(std::format("This model has no token number {}.", tokens[i]));
     }
-    std::ranges::copy(model.embeddings.row(static_cast<std::size_t>(tokens[i])), hidden.row(i).begin());
+    model.embeddings.copy_row(static_cast<std::size_t>(tokens[i]), hidden.row(i));
   }
   return hidden;
 }

@@ -16,8 +16,8 @@ Reply describe(const KnownModel& model, const EngineStatus& engine, const Downlo
                   {"loaded", engine.state == EngineStatus::State::ready && engine.model == model.name},
                   {"download_bytes", model.size()},
                   {"downloaded_bytes", downloaded_size(model, models_folder() / model.name)},
-                  {"memory_bytes", model.memory()},
-                  {"fits", fits_in_memory(model.memory())}};
+                  {"memory_bytes", model.memory(cpu::usual_precision())},
+                  {"fits", fits_in_memory(model.memory(cpu::usual_precision()))}};
   if (const std::string problem = downloader.problem(model.name); !problem.empty()) result["message"] = problem;
   return result;
 }

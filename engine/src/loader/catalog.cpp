@@ -37,17 +37,22 @@ constexpr ModelFile smollm2_1_7b[] = {
 
 constexpr KnownModel models[] = {
     {"SmolLM2-135M-Instruct", "HuggingFaceTB/SmolLM2-135M-Instruct", "12fd25f77366fa6b3b4b768ec3050bf629380bac",
-     smollm2_135m},
+     576, smollm2_135m},
     {"SmolLM2-360M-Instruct", "HuggingFaceTB/SmolLM2-360M-Instruct", "a10cc1512eabd3dde888204e902eca88bddb4951",
-     smollm2_360m},
+     960, smollm2_360m},
     {"SmolLM2-1.7B-Instruct", "HuggingFaceTB/SmolLM2-1.7B-Instruct", "31b70e2e869a7173562077fd711b654946d38674",
-     smollm2_1_7b},
+     2048, smollm2_1_7b},
 };
 
 }  // namespace
 
-// The files hold 16 bits per weight, and the engine works with 32.
-std::uint64_t KnownModel::memory() const { return 2 * files.back().size; }
+std::uint64_t KnownModel::memory(cpu::Precision precision) const {
+  // The files hold 16 bits per weight. Counting full blocks is enough, because these models have no others.
+  const std::uint64_t numbers = files.back().size / 2;
+  constexpr std::uint64_t tokens = 49152;  // the same for all three
+  return cpu::weights_size(tokens, hidden_size, cpu::embeddings_precision(precision)) +
+         cpu::weights_size(numbers / hidden_size - tokens, hidden_size, precision);
+}
 
 std::uint64_t KnownModel::size() const {
   return std::accumulate(files.begin(), files.end(), std::uint64_t{0},

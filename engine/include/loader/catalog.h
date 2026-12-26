@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cpu/weights.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <span>
@@ -21,10 +23,11 @@ struct KnownModel {
   std::string_view name;
   std::string_view repository;  // on Hugging Face
   std::string_view revision;
+  std::uint64_t hidden_size;  // how many numbers it has for each of its tokens
   std::span<const ModelFile> files;
 
   std::uint64_t size() const;    // of all its files together
-  std::uint64_t memory() const;  // what its weights take up once they are loaded
+  std::uint64_t memory(cpu::Precision precision) const;  // what its weights take up once they are loaded
 };
 
 std::span<const KnownModel> known_models();

@@ -43,7 +43,7 @@ class Download : public ::testing::Test {
     for (char& c : weights_) c = static_cast<char>(random());
     checksums_ = {checksum_of(config_), checksum_of(weights_)};
     files_ = {{"config.json", config_.size(), checksums_[0]}, {"model.safetensors", weights_.size(), checksums_[1]}};
-    model_ = {"small-model", "owner/small-model", "abc123", files_};
+    model_ = {"small-model", "owner/small-model", "abc123", 1, files_};
 
     server_.Get("/owner/small-model/resolve/abc123/(.+)", [this](const httplib::Request& request, httplib::Response& response) {
       answer(request, response);
@@ -338,7 +338,7 @@ TEST_F(Download, DeletesOnlyTheModel) {
 TEST_F(Download, RunsInTheBackground) {
   const PrivateHome home;
   folder_ = models_folder() / model_.name;
-  const KnownModel other = {"other-model", "owner/other-model", "abc123", files_};
+  const KnownModel other = {"other-model", "owner/other-model", "abc123", 1, files_};
   Downloader downloader(options_);
   const auto wait_until_done = [&] {
     for (int i = 0; i < 5000 && !downloader.running().empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));

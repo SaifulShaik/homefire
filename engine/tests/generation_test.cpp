@@ -27,7 +27,7 @@ TokenId likeliest(const std::vector<float>& scores) {
 class GreedyAnswer : public PromptTest {};
 
 TEST_P(GreedyAnswer, IsTheSameAsPythons) {
-  const LoadedModel loaded(folder());
+  const LoadedModel loaded(folder(), cpu::Precision::float32);
   const auto expected = tokens<TokenId>("greedy_tokens");
   with_all_instructions([&] {
     Generation answer(loaded, tokens<TokenId>("token_ids"), greedy(expected.size()));

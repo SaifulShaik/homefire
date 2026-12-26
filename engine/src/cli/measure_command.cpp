@@ -118,13 +118,13 @@ double measure_memory() {
 
 // Every token that is written needs all of these numbers once.
 double bytes_per_token(const Model& model) {
-  std::size_t numbers = model.output().values.size();
+  std::uint64_t bytes = model.output().size();
   for (const Layer& layer : model.layers) {
-    for (const cpu::Matrix* part : {&layer.query, &layer.key, &layer.value, &layer.attention_out, &layer.gate, &layer.up, &layer.down}) {
-      numbers += part->values.size();
+    for (const cpu::Weights* part : {&layer.query, &layer.key, &layer.value, &layer.attention_out, &layer.gate, &layer.up, &layer.down}) {
+      bytes += part->size();
     }
   }
-  return static_cast<double>(numbers * sizeof(float));
+  return static_cast<double>(bytes);
 }
 
 double middle(std::vector<double> values) {
@@ -146,7 +146,8 @@ void print(const Speeds& speeds, const Breakdown& breakdown, double memory, doub
     std::cout << std::format("{} {:8.1f} tokens per second   (slowest round {:.1f}, fastest {:.1f})\n", what,
                              middle(values), slowest, fastest);
   };
-  std::cout << std::format("With {} threads and {} instructions\n\n", workers().count(), cpu::instructions().name);
+  std::cout << std::format("With {} threads, {} instructions, {} bits\n\n", workers().count(), cpu::instructions().name,
+                           static_cast<int>(cpu::usual_precision()));
   line("Reading", speeds.reading);
   line("Writing", speeds.writing);
   const auto reading = shares(breakdown.reading), writing = shares(breakdown.writing);
@@ -173,6 +174,7 @@ int measure(const Arguments& arguments) {
   if (arguments.json) {
     std::cout << nlohmann::json{{"threads", workers().count()},
                                 {"instructions", cpu::instructions().name},
+                                {"bits", static_cast<int>(cpu::usual_precision())},
                                 {"read_tokens", arguments.read},
                                 {"written_tokens", arguments.write},
                                 {"reading", speeds.reading},
