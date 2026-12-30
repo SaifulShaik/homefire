@@ -264,6 +264,7 @@ Numbers about the last minute, for the dashboard. They are worked out from the e
 
 ```json
 {
+  "gpu": "Apple M2",
   "running": 1,
   "waiting": 0,
   "cache_blocks": {"used": 14, "kept": 9, "total": 4096},
@@ -276,6 +277,7 @@ Numbers about the last minute, for the dashboard. They are worked out from the e
 
 | Field | Meaning |
 |---|---|
+| `gpu` | The name of the graphics chip that runs the model, or `null` if the processor does |
 | `running`, `waiting` | How many answers are being written, and how many wait for their turn |
 | `cache_blocks` | The memory for what the model remembers, in blocks of 16 tokens. `used` counts those of running answers and those that are `kept` for later questions. There can be `total` |
 | `tokens_per_second` | How fast answers are written, all together. Time without work doesn't count |

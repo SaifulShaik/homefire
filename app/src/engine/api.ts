@@ -53,6 +53,7 @@ interface Spread {
 }
 
 export interface Metrics {
+  gpu: string | null;  // null if the processor does the work
   running: number;
   waiting: number;
   cache_blocks: { used: number; kept: number; total: number };

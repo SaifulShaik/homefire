@@ -56,6 +56,7 @@ struct EngineStatus {
   State state = State::no_model;
   std::string model;        // the one that is in use, or that should be
   std::string problem;      // why it couldn't be loaded
+  std::string gpu;          // the name of the graphics chip that runs the model, or nothing if the processor does
   std::size_t running = 0;  // answers that are being written
   std::size_t waiting = 0;  // answers that wait for their turn
   std::size_t cache_used = 0;   // blocks of the cache that belong to a conversation, or are kept for a later one

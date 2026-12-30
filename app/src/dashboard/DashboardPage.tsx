@@ -135,7 +135,7 @@ export function DashboardPage({ api, isReady, back, notice }: { api: Api; isRead
   const metrics = live?.metrics;
   return (
     <Page title="Dashboard" back={back} notice={notice}>
-      <p role="status" className="mt-2 text-soft">{live ? 'Live from the engine. The numbers cover the last minute.' : 'No connection to the engine. Trying again every second.'}</p>
+      <p role="status" className="mt-2 text-soft">{live ? `Live from the engine, on ${live.metrics.gpu ? `the graphics chip (${live.metrics.gpu})` : 'the processor'}. The numbers cover the last minute.` : 'No connection to the engine. Trying again every second.'}</p>
       {live && metrics && (
         <>
           <dl className="mt-4 grid grid-cols-2 gap-2.5 @min-[36rem]:grid-cols-3">

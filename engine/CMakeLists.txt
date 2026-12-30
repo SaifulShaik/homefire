@@ -68,6 +68,7 @@ add_library(homefire_engine STATIC
   src/cpu/math.cpp
   src/cpu/neon.cpp
   src/cpu/weights.cpp
+  src/gpu/choice.cpp
   src/kv/cache.cpp
   src/loader/catalog.cpp
   src/loader/download.cpp
@@ -109,10 +110,12 @@ if(APPLE)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/gpu/kernels.metal)
   file(READ src/gpu/kernels.metal HOMEFIRE_KERNELS)
   configure_file(src/gpu/kernels.h.in gpu/kernels.h @ONLY)
-  target_sources(homefire_engine PRIVATE src/gpu/gpu.mm)
+  target_sources(homefire_engine PRIVATE src/gpu/gpu.mm src/gpu/runner.cpp)
   set_source_files_properties(src/gpu/gpu.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_include_directories(homefire_engine PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gpu)
   target_link_libraries(homefire_engine PRIVATE "-framework Metal" "-framework Foundation")
+else()
+  target_sources(homefire_engine PRIVATE src/gpu/none.cpp)
 endif()
 
 # Only this one file, so that the program still runs on processors without these instructions.

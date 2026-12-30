@@ -2,6 +2,10 @@
 
 #include "gpu/gpu.h"
 
+#include "model/forward.h"
+#include "model/loaded_model.h"
+#include "support/models.h"
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -42,7 +46,7 @@ class Gpu : public testing::Test {
 class GpuWeights : public Gpu, public testing::WithParamInterface<Precision> {};
 
 TEST_P(GpuWeights, MultiplyLikeAnExactCalculation) {
-  for (const std::size_t columns : {1, 31, 32, 33, 576}) {
+  for (const std::size_t columns : {1, 31, 32, 33, 576, 1536}) {
     for (const std::size_t rows : {1, 7, 130}) {
       for (const std::size_t tokens : {1, 2, 3, 4, 5, 33}) {
         const cpu::Weights weights(random_matrix(rows, columns, 0.1f), GetParam());
@@ -58,8 +62,9 @@ TEST_P(GpuWeights, MultiplyLikeAnExactCalculation) {
               sum += product;
               size += std::abs(product);
             }
-            // Each number goes through at most this many roundings: 8 in its block, 4 more until the block is
-            // finished, and one for each block. A rounding is off by at most half of a float's last digit.
+            // A rounding is off by at most half of a float's last digit. In a long row a number goes through more
+            // roundings than this, up to 32 for each block of its piece. But they go up and down and mostly cancel
+            // out, so the limit is stricter than the worst case.
             const double roundings = 12 + std::ceil(columns / 32.0);
             ASSERT_NEAR(outputs.row(t)[r], sum, roundings * std::numeric_limits<float>::epsilon() / 2 * size + 1e-30)
                 << rows << " x " << columns << ", " << tokens << " tokens, output " << r << " of token " << t;
@@ -124,6 +129,61 @@ TEST_F(Gpu, CanLetGoOfWorkThatNeverRan) {
   gpu::Work work;
   work.add(numbers, numbers);
 }
+
+class ModelOnGpu : public PromptTest {
+ protected:
+  void SetUp() override {
+    if (!gpu::is_available()) GTEST_SKIP() << "This computer has no graphics chip that the engine can use.";
+    PromptTest::SetUp();
+  }
+};
+
+std::ptrdiff_t likeliest(std::span<const float> scores) { return std::ranges::max_element(scores) - scores.begin(); }
+
+// The same limits as for the processor, because the chip calculates with float32 too.
+TEST_P(ModelOnGpu, GivesPythonsScores) {
+  const LoadedModel loaded(folder(), Precision::float32, gpu::Choice::graphics);
+  KeyValueCache cache(loaded.model.config);
+  const cpu::Matrix scores = score(loaded.model, forward(loaded.model, tokens<TokenId>("token_ids"), cache));
+  const std::span<const float> expected = answers().at("logits").floats;
+  ASSERT_EQ(scores.values.size(), expected.size());
+  float largest = 0;
+  for (std::size_t i = 0; i < expected.size(); ++i) largest = std::max(largest, std::abs(scores.values[i] - expected[i]));
+  EXPECT_LE(largest, 1e-3f);
+  for (std::size_t i = 0; i < scores.rows; ++i) {
+    EXPECT_EQ(likeliest(scores.row(i)), likeliest(expected.subspan(i * scores.columns, scores.columns))) << "after token " << i;
+  }
+  std::cout << "largest difference " << largest << '\n';
+}
+
+TEST_P(ModelOnGpu, GivesExactlyTheSameInPartsAndTogether) {
+  for (const Precision precision : {Precision::float32, Precision::eight_bit, Precision::four_bit}) {
+    const LoadedModel loaded(folder(), precision, gpu::Choice::graphics);
+    const Model& model = loaded.model;
+    const auto text = tokens<TokenId>("token_ids");
+    KeyValueCache whole(model.config), parts(model.config);
+    const cpu::Matrix expected = forward(model, text, whole);
+    // Read in parts of different sizes, each time next to another text.
+    for (std::size_t start = 0, size = 1; start < text.size(); start += size, size = size % 7 + 1) {
+      const auto part = std::span(text).subspan(start, std::min(size, text.size() - start));
+      KeyValueCache other(model.config);
+      const std::vector<TextPart> both = {{std::span(text).first(1 + start % 3 % text.size()), &other}, {part, &parts}};
+      const std::size_t before = both[0].tokens.size();
+      const cpu::Matrix found = forward(model, both);
+      for (std::size_t i = 0; i < part.size(); ++i) {
+        ASSERT_TRUE(std::ranges::equal(found.row(before + i), expected.row(start + i))) << static_cast<int>(precision) << " bits, token " << start + i;
+      }
+    }
+  }
+}
+
+TEST(AutomaticChoice, LeavesSmallModelsToTheProcessor) {
+  const std::filesystem::path tiny = std::filesystem::path(HOMEFIRE_TEST_DATA) / "tiny-grouped-tied";
+  EXPECT_FALSE(LoadedModel(tiny, Precision::eight_bit, gpu::Choice::automatic).model.gpu);
+}
+
+INSTANTIATE_TEST_SUITE_P(Tiny, ModelOnGpu, tiny_prompts);
+INSTANTIATE_TEST_SUITE_P(NeedsDownload, ModelOnGpu, downloaded_prompts);
 
 }  // namespace
 }  // namespace homefire::test

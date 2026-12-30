@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/config.h"
+#include "core/pages.h"
 #include "tokenizer/tokenizer.h"
 
 #include <array>
@@ -23,7 +24,8 @@ constexpr std::size_t cache_block = 16;
 struct CacheBlock {
   std::uint64_t id;  // no two blocks ever have the same
   std::size_t slot;  // its place on the map of the cache
-  std::vector<float> numbers;
+  PageVector<float> numbers;
+  std::shared_ptr<void> for_graphics_chip = nullptr;  // how that chip knows these numbers, once it has used them
 };
 
 // A place on the map of the cache, for the dashboard.
@@ -125,6 +127,8 @@ class KeyValueCache {
   float* keys(std::size_t layer, std::size_t block) { return &blocks_[block]->numbers[layer * pool_->numbers_in_layer()]; }
   float* values(std::size_t layer, std::size_t block) { return keys(layer, block) + pool_->width() * cache_block; }
   std::size_t width() const { return pool_->width(); }
+  std::size_t numbers_in_layer() const { return pool_->numbers_in_layer(); }
+  std::span<const std::shared_ptr<CacheBlock>> blocks() const { return blocks_; }
 
  private:
   std::shared_ptr<CachePool> pool_;

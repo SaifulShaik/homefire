@@ -24,7 +24,8 @@ struct TextPart {
 
 // Runs new tokens of one or more texts through the whole model, all at the same time. Returns one row for each
 // token, first those of the first text. `score` turns a row into something readable. The texts don't influence each
-// other, and it makes no difference which ones are run together. The observer only understands a single text.
+// other, and it makes no difference which ones are run together. The observer only understands a single text, and
+// makes the processor do the work, because the graphics chip has nothing to show in between.
 cpu::Matrix forward(const Model& model, std::span<const TextPart> parts, const StepObserver& observer = nullptr);
 
 // The same for a single text.

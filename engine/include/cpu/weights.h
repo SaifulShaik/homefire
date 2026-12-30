@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/pages.h"
 #include "cpu/math.h"
 
 #include <cstdint>
@@ -54,8 +55,9 @@ class Weights {
   std::size_t blocks_ = 0;  // in each row
   Precision precision_ = Precision::float32;
   Matrix numbers_;  // only used for float32
-  std::vector<std::int8_t> values_;
-  std::vector<float> scales_;
+  // Whole pages, so that the graphics chip can use the same ones.
+  PageVector<std::int8_t> values_;
+  PageVector<float> scales_;
 };
 
 // Applies a layer of weights to every row of the inputs, like the version for a Matrix.

@@ -15,7 +15,7 @@ TEST_F(ServerTest, ShowsEveryStepOnTheDashboard) {
   EXPECT_GT(metrics["cache_blocks"]["total"], 0);
   EXPECT_EQ(metrics["cache_blocks"]["used"], 0);
   metrics.erase("cache_blocks");
-  EXPECT_EQ(metrics, json({{"running", 0}, {"waiting", 0}, {"tokens_per_second", nullptr}, {"prompt_tokens_per_second", nullptr},
+  EXPECT_EQ(metrics, json({{"gpu", running.engine.status().gpu.empty() ? json(nullptr) : json(gpu::device_name())}, {"running", 0}, {"waiting", 0}, {"tokens_per_second", nullptr}, {"prompt_tokens_per_second", nullptr},
                            {"token_seconds", nullptr}, {"first_token_seconds", nullptr}}));
 
   std::string stream;

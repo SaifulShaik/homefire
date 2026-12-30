@@ -24,7 +24,7 @@ std::shared_ptr<CacheBlock> CachePool::take() {
   while (used() >= capacity_) {
     if (!forget_oldest(true)) return nullptr;
   }
-  auto block = std::make_unique<CacheBlock>(next_id_, 0, std::vector<float>(numbers_in_layer_ * layers_));
+  auto block = std::make_unique<CacheBlock>(next_id_, 0, PageVector<float>(numbers_in_layer_ * layers_));
   ++next_id_;
   if (!books_->marks.empty()) {
     block->slot = books_->free_slots.back();

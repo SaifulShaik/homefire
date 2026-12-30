@@ -94,6 +94,18 @@ Such a model no longer gives exactly the numbers of the original, so the compari
 
 `homefire measure` shows how fast a model runs and where the time goes. [Measured results](results.md) has the numbers.
 
+## The graphics chip
+
+On a Mac with a chip made by Apple, the [whole model can run on its graphics part](../engine/src/gpu/runner.cpp), through Apple's Metal. The engine does that by itself if the model takes up at least 1 GB, fits, and has 8 or 4 bits. Smaller models write faster on the processor, because starting the graphics chip for every token takes longer than their math. `--device cpu` and `--device gpu` choose one or the other. Everything else about the engine stays the same.
+
+- **Shared memory.** Both parts of the chip use the same memory. So the packed weights and the cache are there only once, and nothing gets copied.
+- **One go.** Starting the graphics chip takes time. All steps of all layers go to it as one list, and the processor only looks up the embeddings before and picks the next token afterwards.
+- **Reading.** [Its programs](../engine/src/gpu/kernels.metal) multiply tables of 8 x 8 numbers in one step, for 8 to 32 tokens at a time. This is where it is much faster than the processor.
+- **Writing.** For a single token, each row of weights is cut into 8 pieces that different threads add up. With a large model, the memory is the limit here for both, and the processor is even a little faster.
+- **The same answers.** Both programs add in the same order, so a result doesn't depend on what else is worked out at the same time. The inputs aren't packed into 8 bits like on the processor. So the two chips differ a little with packed weights, and an answer can take another turn. With 32 bits, a test compares the graphics chip with the original model in Python, with the same limit as for the processor.
+
+If the graphics chip can't run a model, the engine takes the processor. If its memory runs out in the middle of an answer, the answer ends with a message that says so.
+
 ## Several answers at once
 
 The [engine](../engine/src/sched/engine.cpp) works on up to 8 answers at the same time. Each trip through the model takes a token of every answer that is being written, and up to 32 tokens of the questions that are still being read. New questions join between two trips, and nobody has to wait until another answer is complete. The weights come from the memory once per trip, no matter how many answers use them, so all answers together are done much sooner. They don't influence each other: with greedy decoding, each one is the same as if it had been written alone, and a test makes sure of that.
@@ -156,7 +168,7 @@ The app's tests use it like a person would: they start the real engine with a ti
 | `loader/` | Downloading models and reading their files |
 | `tokenizer/` | Turning text into tokens and back, and the chat format |
 | `cpu/` | Math on the CPU |
-| `gpu/` | Math on the graphics chip of a Mac. Only its first part exists, and the engine doesn't use it yet |
+| `gpu/` | Math on the graphics chip of a Mac |
 | `model/` | The forward pass |
 | `kv/` | The key/value cache |
 | `sched/` | The engine thread, and running several requests together |

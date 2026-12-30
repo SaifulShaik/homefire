@@ -57,8 +57,8 @@ int chat(const Arguments& arguments) {
                       ? "\nThe answer was cut off at its limit. --max-tokens allows a longer one.\n"
                       : "\nThe answer was cut off, because the model can't handle a longer text.\n");
   }
-  std::cerr << std::format("\n{} tokens at {:.1f} per second, the first one after {:.2f} s. The prompt has {} tokens.",
-                           statistics.answer_tokens, statistics.tokens_per_second, statistics.seconds_to_first_token,
+  std::cerr << std::format("\n{} tokens at {:.1f} per second{}, the first one after {:.2f} s. The prompt has {} tokens.",
+                           statistics.answer_tokens, statistics.tokens_per_second, loaded.model.gpu ? " on the graphics chip" : "", statistics.seconds_to_first_token,
                            statistics.prompt_tokens);
   if (options.sampling.temperature > 0) std::cerr << std::format(" --seed {} gives this answer again.", options.sampling.seed);
   std::cerr << '\n';

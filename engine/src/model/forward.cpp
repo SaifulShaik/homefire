@@ -172,6 +172,11 @@ Matrix forward(const Model& model, std::span<const TextPart> parts, const StepOb
     rotations.emplace_back(model.config, part.cache->length(), part.tokens.size());
   }
   Matrix hidden = embed(model, tokens);
+  if (model.gpu && !observer) {
+    hidden = model.gpu->run(hidden, parts, rotations);
+    for (const TextPart& part : parts) part.cache->grow(part.tokens.size());
+    return hidden;
+  }
   show(observer, "embeddings", hidden);
   for (std::size_t i = 0; i < model.layers.size(); ++i) {
     StepObserver layer_observer;
@@ -192,7 +197,9 @@ Matrix forward(const Model& model, std::span<const TokenId> tokens, KeyValueCach
   return forward(model, std::array{TextPart{tokens, &cache}}, observer);
 }
 
-Matrix score(const Model& model, const Matrix& rows) { return cpu::multiply(model.output(), rows); }
+Matrix score(const Model& model, const Matrix& rows) {
+  return model.gpu ? model.gpu->score(rows) : cpu::multiply(model.output(), rows);
+}
 
 std::vector<float> score(const Model& model, std::span<const float> row) {
   Matrix input(1, row.size());

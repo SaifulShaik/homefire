@@ -24,7 +24,8 @@ std::size_t blocks_for(std::size_t tokens) { return (tokens + cache_block - 1) /
 // conversations left behind.
 std::shared_ptr<CachePool> make_pool(const Model& model, const EngineLimits& limits) {
   const std::uint64_t computer = computer_memory(), block = CachePool::block_size(model.config);
-  const std::uint64_t room = computer / 4 * 3 - std::min(computer / 4 * 3, model.size());
+  const std::uint64_t most = model.gpu ? std::min(computer / 4 * 3, gpu::memory_limit()) : computer / 4 * 3;
+  const std::uint64_t room = most - std::min(most, model.size());
   const std::size_t most_useful = limits.running * blocks_for(static_cast<std::size_t>(model.config.max_positions));
   const std::size_t capacity = limits.cache_blocks.value_or(std::clamp<std::size_t>(room / block, 16, most_useful));
   return std::make_shared<CachePool>(model.config, capacity, std::min<std::size_t>(capacity, computer / 8 / block));
@@ -128,6 +129,7 @@ void Engine::run() {
       const std::string problem = next.name.empty() ? "" : try_to_load(next.folder);
       lock.lock();
       if (loaded_) pool_ = make_pool(loaded_->model, limits_);
+      status_.gpu = loaded_ && loaded_->model.gpu ? gpu::device_name() : "";
       // Somebody may have picked yet another model in the meantime. Then the status is about that one.
       if (!next_model_ && !next.name.empty()) {
         status_.state = problem.empty() ? EngineStatus::State::ready : EngineStatus::State::failed;

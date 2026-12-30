@@ -134,16 +134,18 @@ nlohmann::json shares(const Times& times) {
   return result;
 }
 
-void print(const Speeds& speeds, const Breakdown& breakdown, double memory, double per_token) {
+void print(const Speeds& speeds, const Breakdown& breakdown, double memory, double per_token, const std::string& gpu) {
   const auto line = [](const char* what, const std::vector<double>& values) {
     const auto [slowest, fastest] = std::ranges::minmax(values);
     std::cout << std::format("{} {:8.1f} tokens per second   (slowest round {:.1f}, fastest {:.1f})\n", what,
                              middle(values), slowest, fastest);
   };
-  std::cout << std::format("With {} threads, {} instructions, {} bits\n\n", workers().count(), cpu::instructions().name,
-                           static_cast<int>(cpu::usual_precision()));
+  const int bits = static_cast<int>(cpu::usual_precision());
+  std::cout << (gpu.empty() ? std::format("With {} threads, {} instructions, {} bits\n\n", workers().count(), cpu::instructions().name, bits)
+                            : std::format("On the graphics chip ({}), {} bits\n\n", gpu, bits));
   line("Reading", speeds.reading);
   line("Writing", speeds.writing);
+  if (!gpu.empty()) return;  // it does everything in one go, so nobody can see where the time goes
   const auto reading = shares(breakdown.reading), writing = shares(breakdown.writing);
   std::cout << std::format("\n{:<32}{:>8}{:>10}\n", "Where the time goes", "Reading", "Writing");
   for (const char* part : part_names) {
@@ -160,25 +162,28 @@ int measure(const Arguments& arguments) {
   if (arguments.read + arguments.write + 1 > static_cast<std::size_t>(model.config.max_positions)) {
     throw Error(std::format("This model can only handle {} tokens at once.", model.config.max_positions));
   }
+  const std::string gpu = model.gpu ? gpu::device_name() : "";
   measure_parts(model, {.read = prompt_part, .write = 1});  // so that the first round finds everything in memory
   const Speeds speeds = measure_speeds(loaded, arguments);
-  const Breakdown breakdown = measure_parts(model, arguments);
-  const double memory = measure_memory();
+  const Breakdown breakdown = measure_parts(model, gpu.empty() ? arguments : Arguments{.read = 1, .write = 1});
+  const double memory = gpu.empty() ? measure_memory() : 1;
   const double per_token = bytes_per_token(model);
   if (arguments.json) {
-    std::cout << nlohmann::json{{"threads", workers().count()},
-                                {"instructions", cpu::instructions().name},
-                                {"bits", static_cast<int>(cpu::usual_precision())},
-                                {"read_tokens", arguments.read},
-                                {"written_tokens", arguments.write},
-                                {"reading", speeds.reading},
-                                {"writing", speeds.writing},
-                                {"reading_parts", shares(breakdown.reading)},
-                                {"writing_parts", shares(breakdown.writing)},
-                                {"memory_bytes_per_second", memory},
-                                {"bytes_per_token", per_token}} << '\n';
+    nlohmann::json result = {{"bits", static_cast<int>(cpu::usual_precision())}, {"read_tokens", arguments.read},
+                             {"written_tokens", arguments.write}, {"reading", speeds.reading}, {"writing", speeds.writing}};
+    if (gpu.empty()) {
+      result.update({{"threads", workers().count()},
+                     {"instructions", cpu::instructions().name},
+                     {"reading_parts", shares(breakdown.reading)},
+                     {"writing_parts", shares(breakdown.writing)},
+                     {"memory_bytes_per_second", memory},
+                     {"bytes_per_token", per_token}});
+    } else {
+      result["gpu"] = gpu;
+    }
+    std::cout << result << '\n';
   } else {
-    print(speeds, breakdown, memory, per_token);
+    print(speeds, breakdown, memory, per_token, gpu);
   }
   return 0;
 }

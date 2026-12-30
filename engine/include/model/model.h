@@ -2,8 +2,10 @@
 
 #include "core/config.h"
 #include "cpu/weights.h"
+#include "gpu/runner.h"
 #include "loader/model_files.h"
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -17,7 +19,7 @@ struct Layer {
   cpu::Weights gate, up, down;
 };
 
-// A model that is ready to run on the CPU.
+// A model that is ready to run.
 struct Model {
   explicit Model(const ModelFiles& files, cpu::Precision precision = cpu::Precision::float32);
 
@@ -32,6 +34,7 @@ struct Model {
   std::vector<Layer> layers;
   std::vector<float> final_norm;
   std::optional<cpu::Weights> own_output;
+  std::shared_ptr<gpu::Runner> gpu;  // if there is one, the model runs on the graphics chip
 };
 
 }  // namespace homefire
