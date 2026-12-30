@@ -98,6 +98,12 @@ class StuckModel {
   }
   ~StuckModel() { std::filesystem::remove_all(folder); }
   std::ofstream gate() const { return std::ofstream(folder / "tokenizer.json"); }
+  // More than a pipe can hold, so this only ends once the engine is reading. If the gate closed before the engine has
+  // woken up, macOS would let it wait for the next one, forever.
+  static void close(std::ofstream& gate) {
+    gate << std::string(1 << 18, ' ');
+    gate.close();
+  }
 
   const std::filesystem::path folder;
 };
@@ -108,12 +114,12 @@ TEST_F(ServerTest, KeepsLoadingIfAnotherModelIsPickedInTheMeantime) {
   running.engine.load("first", first.folder);
   std::ofstream first_gate = first.gate();
   running.engine.load("second", second.folder);
-  first_gate.close();
+  StuckModel::close(first_gate);
   std::ofstream second_gate = second.gate();  // by now, the engine is done with the first one
   EXPECT_EQ(running.engine.status().state, EngineStatus::State::loading) << "the first one's failure doesn't matter any more";
   EXPECT_EQ(running.engine.status().model, "second");
   EXPECT_EQ(running.engine.status().problem, "");
-  second_gate.close();
+  StuckModel::close(second_gate);
   EXPECT_TRUE(within(5s, [&] { return running.engine.status().state == EngineStatus::State::failed; }));
   EXPECT_FALSE(running.engine.status().problem.empty());
 }
