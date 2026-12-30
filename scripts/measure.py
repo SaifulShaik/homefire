@@ -3,7 +3,7 @@
     python3 scripts/measure.py models/SmolLM2-135M-Instruct models/SmolLM2-1.7B-Instruct
 
 The first model is measured with all settings, the others only with the usual ones. Takes about two
-minutes for a small model, and about five more for the 1.7B model. Close other programs first, because they slow it down too.
+minutes for a small model, and about eight more for the 1.7B model. Close other programs first, because they slow it down too.
 """
 
 import argparse
@@ -56,9 +56,9 @@ def usual_choices():
             int(re.search(r"less exact\. Usually (\d+)", help_text)[1]))
 
 
-def measure(model, setting, rounds):
+def measure(model, setting, rounds, device="cpu"):
     threads, instructions, bits = setting
-    options = ["--threads", str(threads), "--instructions", instructions, "--bits", str(bits), "--rounds", str(rounds), "--json"]
+    options = ["--device", device, "--threads", str(threads), "--instructions", instructions, "--bits", str(bits), "--rounds", str(rounds), "--json"]
     return json.loads(output_of(ENGINE, "measure", "--model", model, *options))
 
 
@@ -69,8 +69,8 @@ def compare(model):
 class Server:
     """The engine as other programs use it, with one model loaded."""
 
-    def __init__(self, model):
-        self.program = subprocess.Popen([ENGINE, "serve", "--port", "0", "--model", model], stdout=subprocess.PIPE, text=True)
+    def __init__(self, model, device):
+        self.program = subprocess.Popen([ENGINE, "serve", "--port", "0", "--device", device, "--model", model], stdout=subprocess.PIPE, text=True)
         self.address = re.search(r"http://[\d.:]+", self.program.stdout.readline())[0].rstrip(".")
         while json.load(urllib.request.urlopen(self.address + "/health"))["status"] == "loading":
             time.sleep(0.1)
@@ -159,23 +159,54 @@ def main():
     for job in jobs + jobs[::-1]:
         print("{}: {} threads, {} instructions, {} bits".format(job[0].name, *job[1]), flush=True)
         found[job].append(measure(*job, arguments.rounds))
+    devices = ["cpu"]
+    on_gpu = {}
+    try:
+        for job in [(model, (threads, instructions, fewer)) for model in arguments.models for fewer in (8, 4)] * 2:
+            print("{}: graphics chip, {} bits".format(job[0].name, job[1][2]), flush=True)
+            on_gpu.setdefault(job, []).append(measure(*job, arguments.rounds, "gpu"))
+        devices.append("gpu")
+    except subprocess.CalledProcessError as error:
+        print(error.stderr)  # says why there is none
+
     print("Comparing the answers", flush=True)
     losses = {model: compare(model) for model in arguments.models}
 
     print("Asking several questions at once, and follow-up questions", flush=True)
     chats = {}
     for model in arguments.models:
-        with Server(model) as server:
-            chats[model] = *measure_together(server), measure_follow_up(server)
+        for device in devices:
+            with Server(model, device) as server:
+                chats[model, device] = *measure_together(server), measure_follow_up(server)
 
-    def chat_row(model):
-        together, same, (known, unknown, tokens) = chats[model]
+    names = {"cpu": "processor", "gpu": "graphics chip"}
+
+    def chat_row(model, device):
+        together, same, (known, unknown, tokens) = chats[model, device]
         alone, at_once = together.values()
-        return [model.name, f"{alone:.0f}", f"{at_once:.0f} ({at_once / alone:.1f}x)", f"{same} of {len(QUESTIONS)}",
+        return [f"{model.name}, {names[device]}", f"{alone:.0f}", f"{at_once:.0f} ({at_once / alone:.1f}x)", f"{same} of {len(QUESTIONS)}",
                 f"{unknown:.2f} s", f"{known:.2f} s"]
 
     def speed(job, what):
         return statistics.median(value for run in found[job] for value in run[what])
+
+    def gpu_row(job):
+        model, (_, _, fewer) = job
+        line = [f"{model.name}, {fewer} bits"]
+        for what in ("reading", "writing"):
+            chip = statistics.median(value for run in on_gpu[job] for value in run[what])
+            line += [f"{speed(job, what):.0f}", f"{chip:.0f} ({chip / speed(job, what):.1f}x)"]
+        return line
+
+    gpu_part = f"""## Processor and graphics chip
+
+The same models on both, in tokens per second. The graphics chip is this computer's {next(iter(on_gpu.values()))[0]["gpu"]}, used through Metal. The engine takes it by itself for models of at least 1 GB that it can run. `--device cpu` and `--device gpu` choose one or the other.
+
+{table(["Model", "Reading, processor", "Reading, graphics chip", "Writing, processor", "Writing, graphics chip"], [gpu_row(job) for job in on_gpu])}
+
+Both use the same memory, and writing a single answer needs all weights from there for every token. So the graphics chip has no advantage there, and with a small model, starting it for every token costs more than it saves. When reading, 32 tokens share these weights, and then it can show how much faster it calculates. The rows of the processor are measured first, and a computer that gets warm becomes slower.
+
+""" if len(devices) > 1 else ""
 
     def row(setting):
         job = (main_model, setting)
@@ -226,7 +257,7 @@ python3 scripts/measure.py {" ".join("models/" + model.name for model in argumen
 
 ## Models and bits
 
-The original weights are 16-bit numbers. The engine can calculate with them as 32-bit numbers, which loses nothing, or pack them into 8 or 4 bits. {bits} is the usual choice. All rows use {threads} threads and {instructions} instructions. Speeds are in tokens per second.
+The original weights are 16-bit numbers. The engine can calculate with them as 32-bit numbers, which loses nothing, or pack them into 8 or 4 bits. {bits} is the usual choice. All speeds here are those of the processor, with {threads} threads and {instructions} instructions. They are in tokens per second.
 
 {table(["Model", "Memory", "Reading", "Writing", "Writing at most", "Same likeliest token", "Chance of the right one"], [line for model in arguments.models for line in loss_rows(model)])}
 
@@ -234,8 +265,9 @@ The original weights are 16-bit numbers. The engine can calculate with them as 3
 - **Writing at most** is what the memory allows. Every token needs the whole model once, and the memory of this computer delivers at most {memory / 1e9:.0f} GB per second to all cores together.
 - **Same likeliest token** says how often the token the model would pick is the same as with 32 bits, over {losses[main_model][0]["tokens"]} tokens of [architecture.md](architecture.md).{" A model that doesn't fit into the memory with 32 bits is compared with 8 bits instead." if any(model_losses[0]["bits"] != 32 for model_losses in losses.values()) else ""}
 - **Chance of the right one** is how likely the model thought the token that really comes next in this text (geometric mean). It shows whether a different choice is also a worse one.
+- The last two columns come from the chip that the engine takes by itself.
 
-## Speed, one change at a time
+{gpu_part}## The processor, one change at a time
 
 With {main_model.name}, in tokens per second.
 
@@ -251,11 +283,11 @@ With every number of threads, the answers are the same down to the last bit. Bet
 
 Measured through the web server with the usual settings, in tokens per second for all answers together. Up to 100 tokens per answer.
 
-{table(["Model", "8 questions, one after the other", "All at once", "Same answer both ways", "First word of a follow-up, chat not in the cache", "Chat still in the cache"], [chat_row(model) for model in arguments.models])}
+{table(["Model", "8 questions, one after the other", "All at once", "Same answer both ways", "First word of a follow-up, chat not in the cache", "Chat still in the cache"], [chat_row(model, device) for model in arguments.models for device in devices])}
 
-One trip through the model can write a token for every answer, so the weights come from the memory once for all of them. Each answer by itself is slower then, but all together are done sooner. The follow-up question comes after a chat of about {chats[main_model][2][2]} tokens. What the cache still knows of it isn't read again.
+One trip through the model can write a token for every answer, so the weights come from the memory once for all of them. Each answer by itself is slower then, but all together are done sooner. The follow-up question comes after a chat of about {chats[main_model, "cpu"][2][2]} tokens. What the cache still knows of it isn't read again.
 
-## Where the time goes
+## Where the processor's time goes
 
 {table([""] + ["{}: {}, {}, {} bits".format(what, *setting) for what, setting in columns], [[part] + [share(setting, what.lower() + "_parts", part) for what, setting in columns] for part in parts])}
 

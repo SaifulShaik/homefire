@@ -63,7 +63,7 @@ At the bottom left are three more pages:
 - **Settings** has your own instructions for the model, how adventurous its answers are, how long they can get, and day or night. Each setting explains itself, and all of them can be reset.
 - **Dashboard** shows the engine live: how fast it reads and writes, how long each step takes, and which parts of the memory belong to which conversation. A button asks eight questions at once, so you can watch them being answered together. Pick an answer to see how sure the model was of each word.
 
-Before the first word appears, the model has to read the whole chat. A MacBook with an M2 chip and 8 GB of memory reads about 1,300 tokens per second with the smallest model and writes about 270. With the largest one, it reads about 100 and writes about 30. [Measured results](docs/results.md) has all numbers, and shows where the time goes.
+Before the first word appears, the model has to read the whole chat. A MacBook with an M2 chip and 8 GB of memory reads about 1,100 tokens per second with the smallest model and writes about 240, on its processor. With the largest one, Homefire uses the graphics chip. It reads about 210 and writes about 20 there, while the processor reads about 80 and writes about 24. `--device cpu` and `--device gpu` choose one of them yourself. [Measured results](docs/results.md) has all numbers, and shows where the time goes.
 
 ## Ask a question in the terminal
 
